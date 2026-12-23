@@ -147,11 +147,14 @@ def cmd_ace(a):
                          samples=a.samples, sample_temperature=a.temperature, min_agreement=a.min_agreement)
     if a.action == "eval":
         for gold in a.gold or [data_path("gold_guidelines.jsonl"), data_path("gold_guidelines_heldout.jsonl"),
-                               data_path("gold_guidelines_wild.jsonl")]:
+                               data_path("gold_guidelines_wild.jsonl"), data_path("gold_guidelines_official.jsonl")]:
             r = evaluate_translator(tr, gold, lex)
             print(f"{gold.split('/')[-1]:32s} n={r['n']:3d}  parse={r['parse_rate']:.2f}  precision={r['precision']:.2f}"
                   f"  equivalence={r['equivalence']:.2f}  decision MCC={r['decision_mcc']:.2f}"
                   f"  flagged={r['flagged']:.2f}  auto precision={r['auto_precision']:.2f}  flag MCC={r['flag_mcc']:.2f}")
+            if a.verbose and r["by_why"]:
+                for why, b in sorted(r["by_why"].items()):
+                    print(f"   {why:16s} n={b['n']:3d}  rules written={b['ok']:3d}  equivalent={b['equivalent']:3d}")
             if a.verbose:
                 for d in r["details"]:
                     if d["flags"] or (d["status"] == "ok" and not d["equivalent"]):

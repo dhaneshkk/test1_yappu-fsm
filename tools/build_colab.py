@@ -112,7 +112,8 @@ for _s in ["Hypertension with CKD: use I12.9 instead of I10.", "Do not code feve
            "Query the physician when documentation is unclear."]:
     _c = _tr.translate(_s)
     print(f"  {_s}\n    {_c.status}: {_c.paraphrase or _c.reason or _c.errors}")
-for _f in ("gold_guidelines.jsonl", "gold_guidelines_heldout.jsonl", "gold_guidelines_wild.jsonl"):
+for _f in ("gold_guidelines.jsonl", "gold_guidelines_heldout.jsonl", "gold_guidelines_wild.jsonl",
+           "gold_guidelines_official.jsonl"):
     _r = evaluate_translator(_tr, data_path(_f), LEX)
     print(f"  {_f:32s} parse={_r['parse_rate']:.2f} precision={_r['precision']:.2f} "
           f"equivalence={_r['equivalence']:.2f} decision MCC={_r['decision_mcc']:.2f} "
