@@ -136,6 +136,13 @@ allowed codes: M17.12, E11.3291, I10
 * **Abbreviations:** ambiguous ones (CAP, OD, OS, OU, MI) are case-sensitive, so "knee cap"
   is not pneumonia.
 
+Synonyms and word forms (`ClinicalLinker.SYNONYMS`) are mapped to lexicon terms after the
+abbreviations, following the Alphabetic Index "see" entries where there is one (`yappu ontology synonyms`
+lists Tabular inclusion terms as further candidates): type 2
+diabetic → type 2 diabetes, heart attack → myocardial infarction, former smoker → history of
+nicotine dependence, smoker → nicotine dependence (non-smoker is left alone), AIDS → HIV
+disease, ESRD, COVID-19, EVALI.
+
 ### Evaluation (MCC)
 
 ```bash
@@ -274,6 +281,17 @@ How it works (`yappu_fsm/rules/translate.py`):
   A property test runs random walks through the automaton and checks that every completed
   sentence parses and compiles, including stratification. Under the mask a model cannot
   decline, so use a chat backend when declining matters.
+* **Grounding check.** Every code in a valid rule must be written in the guideline or be a
+  lexicon code of a concept the linker found there, and every concept must have been found.
+  The reverse also holds: a code the guideline mentions but the rule leaves out is flagged
+  (a dropped clause, such as "... and N18.9 follows it"). This catches invented codes and
+  concepts. It cannot catch a wrong relation between grounded parts.
+* **Voting** (`--samples 5 --temperature 0.7`). The translate-and-repair loop runs several
+  times and the answers vote. Answers are compared by their compiled Datalog, so two wordings
+  of the same rule agree, and a DECLINE also counts as a vote. On a tie, declining wins.
+  Below `--min-agreement` (default 0.75) the rule is flagged.
+* **Flags and `--yes`.** Flagged rules are shown with their reasons. `--yes` never accepts
+  them; you have to review them interactively.
 * **Output.** Accepted rules get fresh ids (`G1`, `G2`, ...) and a `# from:` comment with the
   English source. They are appended to the `.ace` file only after the whole file re-parses and
   compiles.
@@ -285,13 +303,106 @@ when the output compiles to the same Datalog clauses as the gold rule.
 |---|---|---|---|---|---|
 | `gold_guidelines.jsonl` (dev) | 25 | 1.00 | 1.00 | 1.00 | 1.00 |
 | `gold_guidelines_heldout.jsonl` | 16 | 1.00 | 1.00 | 1.00 | 1.00 |
-| `gold_guidelines_wild.jsonl` (varied phrasing, not tuned) | 12 | 1.00 | 1.00 | 0.22 | 0.26 |
+| `gold_guidelines_wild.jsonl` (varied phrasing, not tuned) | 12 | 1.00 | 0.75 | 0.33 | 0.41 |
+| `gold_guidelines_official.jsonl` (FY2027 Official Guidelines) | 108 | 1.00 | 0.53 | 0.38 | 0.55 |
+
+**Official set.** It has 108 statements from the ICD-10-CM Official Guidelines for Coding and
+Reporting, FY2027 (CDC/NCHS, public domain), covering sections I.A, I.B, I.C.1–I.C.21, II, III
+and IV. Each statement is a short paraphrase with its section number. Every row is labelled by
+hand as either a gold rule or the reason no rule can be written yet:
+
+| label | n | meaning |
+|---|---|---|
+| `rule` | 21 | expressible now (instantiated on the demo lexicon's codes) |
+| `needs_ontology` | 27 | needs the Tabular List: code families, Excludes1/2, code first / use additional code, "routinely associated" |
+| `needs_language` | 28 | needs constructs the language lacks: principal diagnosis, 7th characters and sequela, time windows, relatedness, age |
+| `needs_lexicon` | 12 | needs concepts the demo lexicon lacks (Zika, MRSA, osteoporosis, ...) |
+| `not_a_rule` | 20 | process or documentation advice ("query the provider", "begin in the Index") |
+
+`yappu ace eval -v` prints the same breakdown for any backend. On the official set, the
+patterns wrote 15 rules. 8 match the gold rule; 7 are wrong and none of them is flagged. The
+wrong rules use only grounded parts but lose a restriction, such as "only for confirmed",
+"screening", "old", "even if a stage is also documented", or "plus the underlying code". Real
+guideline prose is where the patterns are weakest, and grounding cannot catch a lost
+restriction. Run patterns without review only on phrasing like the dev set. For real guidelines,
+use the chat backend with voting and review every rule.
+
+Two bugs in the patterns were fixed after the first run on this set, so the numbers above are
+the second run. Concepts mentioned twice ("AIDS or HIV disease") were repeated in the rule, and
+clinical negation ("without a diagnosis of hypertension") was ignored. Conditions now follow each
+concept's NegEx/ConText assertion (has / does not have / history / family history), with coding
+instructions such as "do not code X" taken out first so that only clinical negation counts.
+Before the fixes, precision was 0.40 and equivalence 0.29. No pattern was written for a specific
+row.
 
 The held-out set was written after the patterns, by the same author, so it overstates coverage.
 The wild set is the honest number: the patterns rarely produce a wrong rule, but they miss most
-free phrasing. That gap is what the chat backend is for. The tests use a fake chat model to
-check the repair loop and the chain. No real LLM has been scored on these sets yet; run
-`yappu ace eval --backend chat --base-url ... --model ...` to measure one.
+free phrasing. That gap is what the chat backend is for. The tests use fake chat models to check the
+repair loop, the chain, grounding (a model that invents a code) and voting (a model that is
+consistent on easy guidelines and inconsistent on hard ones). With that noisy fake on the wild
+set, one sample gives precision 0.78 and nothing useful from the flags (flag MCC −0.19: the only
+flag was a false alarm on "type 2 diabetic"). Three samples flag the inconsistent rules, and the
+unflagged rules `--yes` would keep reach precision 1.00 (flag MCC 0.60). These numbers show the
+mechanism works; they are not a measure of any real model. No real LLM has been scored on these sets yet; run
+`yappu ace eval -v --backend chat --samples 5 --base-url ... --model ...` to measure one; watch
+`auto precision` and `flag MCC`.
+
+### ICD-10-CM Tabular List as an ontology (`yappu ontology`)
+
+`yappu_fsm/ontology` loads the CDC/NCHS ICD-10-CM Tabular List XML (FY2027, public domain): the
+hierarchy, 7th characters, and the instructional notes of every code, inherited from its
+category, section and chapter.
+
+```bash
+yappu ontology fetch                 # CDC zip -> ~/.cache/yappu/icd10cm-tabular-2027.json.gz (3 s)
+yappu ontology show E11.3291         # description, billable, path, inherited notes
+yappu ontology check                 # every lexicon code is a billable FY2027 code?
+yappu ontology facts                 # Excludes1 / sequencing facts among the demo codes, with the note
+yappu ontology synonyms              # inclusion terms the linker doesn't map yet (suggestions)
+yappu code "T1DM and T2DM. Mild NPDR OD." --ontology
+```
+
+Without `fetch`, a 177-node subset covering the demo codes ships in
+`yappu_fsm/data/tabular_subset_2027.json` (rebuild it with `tools/build_tabular_subset.py`).
+
+What it adds to coding (`RuleCoder(..., ontology=tab)`):
+
+* **Excludes1 → conflicts.** For every pair of codes the system can produce, an
+  `excl1(A, B, Note)` fact is added when A has, or inherits, an Excludes1 note whose code
+  reference covers B (`(E10.-)`, `(E08-E13)`, `(I10-I1A)`). Rule `TAB_EXCL1` reports a conflict
+  when both codes are final. The note text appears in the proof:
+  `excl1(patient, E10.9, E11.3291, Excludes1 at E10: type 2 diabetes mellitus (E11.-))`. The
+  hand rules covered only E10.9 / E11.9; the Tabular also catches E10.9 / E11.3291.
+* **Code first / Use additional code → sequencing.** Rule `TAB_SEQ` orders codes from these
+  notes: A41.9 before R65.2x, E11.x before Z79.4, I11.0 before I50.9, and E11.22, I12.9 or
+  I13.0 before the N18 stage code.
+* **Code families in the rule language.** The new condition `the code C is in E11.3` uses the
+  real hierarchy (or a code prefix without the ontology). Two family rules replace the six
+  E11_9_* rules, and Excludes1 replaces EXCL_E10_E11. A test checks that 10 rules plus the
+  Tabular give the same codes as the 16 hand rules on the demo notes, in both settings.
+* **Kinds from chapters** (18 = symptom, 20 = external, 21 = factor) instead of the code's
+  first letter.
+
+Checks against CDC's own files:
+
+* The billable codes derived from the Tabular (leaves without a 7th character, plus leaf + 7th
+  character) match the FY2027 code file exactly: 74,879 codes, checked in both directions.
+* Every lexicon code is billable. E11.3291–E11.3299 are E11.329 plus the eye as 7th
+  character; the loader handles that form, including placeholder X (`T28.40XD`).
+* The Tabular confirms the hand-written DM_CKD and HTN_CKD ordering: N18 carries "Code first"
+  for E11.22 and I12.-. One detail: E11.22's "use additional code" note names N18.1–N18.6, which
+  leaves out N18.9.
+
+On the official-guidelines gold set, 7 rows are now carried out by the ontology rather than by
+a translated rule (`implemented_by`: billable checks, Excludes1, code first, use additional
+code). Their gold answer is still "decline": the right output for those guidelines is the
+Tabular facts, not a rule. Synonym suggestions come from inclusion terms. They are only
+suggestions, because an inclusion term can be broader than the lexicon entry: R51.9's
+inclusion term "facial pain" is not a headache synonym.
+
+Not covered yet: Excludes2 and Code also (loaded but unused), the Alphabetic Index ("see"
+entries, default codes), and the browser tutorial's rule engine (it has no family condition or
+Tabular facts). The ASP backend does not take `--ontology`.
 
 ### ASP backend (clingo)
 

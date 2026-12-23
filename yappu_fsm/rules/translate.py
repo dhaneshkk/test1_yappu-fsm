@@ -63,6 +63,7 @@ def _cond_templates() -> List[List[str]]:
         out.append(["the", "code", c, "is", "assigned"])
         out.append(["the", "code", c, "is", "not", "assigned"])
         out.append(["the", "code", c, "is", "a", "KIND", "code"])
+        out.append(["the", "code", c, "is", "in", "F"])
     out.append(["a", "code", "VN", "is", "assigned"])
     return out
 
@@ -88,9 +89,12 @@ class _Pos:
 class AceGrammar:
     """Word-level next-word prediction for the coding-rule language."""
 
-    def __init__(self, concepts: Iterable[str], codes: Iterable[str] = ()):
+    def __init__(self, concepts: Iterable[str], codes: Iterable[str] = (), families: Optional[Iterable[str]] = None):
         self.concepts = sorted({c.replace(" ", "-") for c in concepts})
         self.codes = sorted(set(codes))
+        if families is None:      # every category / subcategory above a known code: E11, E11.3, E11.32 ...
+            families = {c[:k] for c in self.codes for k in range(3, len(c)) if c[:k][-1] != "."}
+        self.families = sorted(set(families))
         self.cond = _cond_templates()
         self.conseq = _conseq_templates()
 
@@ -106,6 +110,8 @@ class AceGrammar:
             return sorted(bound)
         if slot == "KIND":
             return list(KINDS)
+        if slot == "F":
+            return self.families
         if slot == "SET":
             return list(SETTING_WORDS)
         return [slot]
@@ -121,6 +127,8 @@ class AceGrammar:
             return word in bound
         if slot == "KIND":
             return word in KINDS
+        if slot == "F":
+            return word in self.families if self.families else bool(CODE_RE.match(word))
         if slot == "SET":
             return word in SETTING_WORDS
         return word.lower() == slot
@@ -183,7 +191,7 @@ class AceGrammar:
                 return False
             if slot == "VN":
                 bound.add("?")
-            if slot in ("C", "K") and not self._slot_words(slot, p.bound):
+            if slot in ("C", "K", "F") and not self._slot_words(slot, p.bound):
                 return False
         return True
 
@@ -236,9 +244,18 @@ class Candidate:
     attempts: int = 0
     backend: str = ""
     reason: str = ""
+    flags: List[str] = field(default_factory=list)   # reasons a valid rule needs a person to look at it
+    agreement: Optional[float] = None                 # share of samples that agreed (voting only)
+    votes: Dict[str, int] = field(default_factory=dict)
+
+    @property
+    def needs_review(self) -> bool:
+        return self.status == "ok" and bool(self.flags)
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        d["needs_review"] = self.needs_review
+        return d
 
 
 def validate(ace: str, concepts: Iterable[str], rid: str = "T1") -> Tuple[Optional[AceRule], Optional[str]]:
@@ -270,6 +287,48 @@ def finish(cand: Candidate, concepts: Iterable[str]) -> Candidate:
     return cand
 
 
+# ---------------------------------------------------------------------------- grounding
+
+_RULE_CODE = re.compile(r"(?<![A-Za-z0-9])[A-Z][0-9][0-9A-Z](?:\.[0-9A-Z]{1,4})?(?![A-Za-z0-9])")
+
+
+def entity_codes(lexicon: Dict[str, dict], entity: str) -> Set[str]:
+    out: Set[str] = set()
+    for v in lexicon.get(entity, {}).values():
+        out |= {v} if isinstance(v, str) else set(v)
+    return out
+
+
+def ground(cand: Candidate, hints: dict, lexicon: Dict[str, dict]) -> Candidate:
+    """Flag a valid rule whose codes or concepts cannot be traced to the guideline, or that
+    leaves out a code the guideline mentions (a dropped clause, e.g. "... and N18.9 follows it").
+
+    A code is grounded if it is written in the guideline or is a lexicon code of a concept the
+    linker found in it. A concept is grounded if the linker found it. Rules with only variables
+    (``a code C``) have nothing to ground. This catches invented codes and concepts; it cannot
+    catch a wrong relation between grounded parts (that is what voting and review are for)."""
+    if cand.status != "ok":
+        return cand
+    found = set(hints["concepts"])
+    allowed = set(hints["codes"])
+    for e in found:
+        allowed |= entity_codes(lexicon, e)
+    words = re.findall(r"[a-z0-9][a-z0-9-]*[a-z0-9]|[a-z0-9]", cand.ace)
+    hyphen = {c.replace(" ", "-"): c for c in lexicon}
+    used_concepts = [hyphen[w] for w in words if w in hyphen]
+    used_codes = [c for c in _RULE_CODE.findall(cand.ace) if not re.fullmatch(r"[A-Z][0-9]?", c)]
+    bad_codes = sorted({c for c in used_codes if c not in allowed})
+    bad_concepts = sorted({c for c in used_concepts if c not in found})
+    if bad_codes:
+        cand.flags.append("code(s) not in the guideline or its concepts: " + ", ".join(bad_codes))
+    if bad_concepts:
+        cand.flags.append("concept(s) not found in the guideline: " + ", ".join(bad_concepts))
+    unused = sorted(set(hints["codes"]) - set(used_codes))
+    if unused:
+        cand.flags.append("guideline mentions code(s) the rule does not use: " + ", ".join(unused))
+    return cand
+
+
 # ---------------------------------------------------------------------------- normalisation
 
 def split_guidelines(text: str) -> List[str]:
@@ -294,9 +353,16 @@ def normalize(sentence: str, linker) -> dict:
     text = linker.expand_abbreviations(sentence)
     low = text.lower()
     toks = linker._tokens(low)
-    concepts = [e["entry"]["canonical"] for e in linker.match_entities(toks)]
-    codes = re.findall(r"\b[A-Z][0-9][0-9A-Z](?:\.[0-9A-Z]{1,4})?\b", text)
-    return {"text": text, "lower": low, "concepts": concepts, "codes": codes,
+    concepts = list(dict.fromkeys(e["entry"]["canonical"] for e in linker.match_entities(toks)))
+    codes = list(dict.fromkeys(re.findall(r"\b[A-Z][0-9][0-9A-Z](?:\.[0-9A-Z]{1,4})?\b", text)))
+    # Clinical assertion of each concept (NegEx/ConText). Coding instructions ("do not code X")
+    # are neutralised first so that only clinical negation ("without hypertension") counts.
+    clinical = re.sub(r"\b(?:do not|don't|never|not|cannot|should not)\s+(?:be\s+)?"
+                      r"(?:code|coded|assign|assigned|report|reported|use|used)\b", "skip", low)
+    assertion: Dict[str, str] = {}
+    for f in linker.process(clinical):
+        assertion.setdefault(f.entity, f.assertion)
+    return {"text": text, "lower": low, "concepts": concepts, "codes": codes, "assertion": assertion,
             "inpatient": bool(re.search(r"\binpatient|admitted|admission\b", low)),
             "outpatient": bool(re.search(r"\boutpatient|office|clinic visit\b", low)),
             "uncertain": bool(re.search(r"\b(uncertain|probable|suspected|possible|likely|rule[- ]out|questionable)\b", low)),
@@ -317,6 +383,13 @@ class PatternTranslator:
         self.linker, self.lexicon = linker, lexicon
         self.concepts = list(lexicon)
 
+    @staticmethod
+    def _cond(n: dict, entity: str) -> Optional[str]:
+        h = entity.replace(" ", "-")
+        return {"PRESENT": f"the patient has a {h}", "NEGATED": f"the patient does not have a {h}",
+                "HISTORICAL": f"the patient has a history of a {h}",
+                "FAMILY_HISTORY": f"a relative of the patient has a {h}"}.get(n["assertion"].get(entity, "PRESENT"))
+
     def _code_of(self, entity: str) -> Optional[str]:
         return default_code(self.lexicon, entity)
 
@@ -326,7 +399,7 @@ class PatternTranslator:
         hy = [c.replace(" ", "-") for c in cs]
         ace, reason = self._match(n, low, hy, ks, cs)
         cand = Candidate(sentence, ace, "", backend=self.name, attempts=1, reason=reason or "")
-        return finish(cand, self.concepts)
+        return ground(finish(cand, self.concepts), n, self.lexicon)
 
     def _match(self, n, low, hy, ks, cs):
         # uncertain diagnoses in the inpatient setting are coded as if established (Guideline II.H)
@@ -359,8 +432,13 @@ class PatternTranslator:
             ks_, kd = self._code_of(sym), self._code_of(dx)
             if ks_ and kd:
                 return f"If the code {kd} is assigned then the code {ks_} is not assigned.", None
-        # combination: two concepts + code, optionally "instead of K2" and "followed by K3"
+        # combination: two concepts + code, optionally "instead of K2" and "followed by K3".
+        # Each concept's condition follows its clinical assertion: "with X" -> has, "without X"
+        # -> does not have; an uncertain concept is left to a person or a model.
         if len(hy) >= 2 and ks and re.search(r"\b(use|assign|code|report|coded as|is coded|combination)\b", low):
+            conds = [self._cond(n, cs[0]), self._cond(n, cs[1])]
+            if None in conds:
+                return None, "a concept is uncertain or hypothetical; patterns only handle plain statements"
             parts = [f"the code {ks[0]} is assigned"]
             rest = ks[1:]
             inst = re.search(r"\b(?i:instead of|rather than|not)\s+([A-Z][0-9][0-9A-Z.]*)", n["text"])
@@ -370,7 +448,7 @@ class PatternTranslator:
             seq = re.search(r"\b(?i:followed by|then|plus|and an additional code|use additional code)\s+([A-Z][0-9][0-9A-Z.]*)", n["text"])
             if seq and seq.group(1).rstrip(".") in rest:
                 parts.append(f"the code {ks[0]} precedes the code {seq.group(1).rstrip('.')}")
-            return (f"If the patient has a {hy[0]} and the patient has a {hy[1]} then " + " and ".join(parts) + "."), None
+            return (f"If {conds[0]} and {conds[1]} then " + " and ".join(parts) + "."), None
         # history / family history of a concept -> code
         if len(hy) == 1 and len(ks) == 1:
             if re.search(r"family history|relative|mother|father|sibling", low):
@@ -392,8 +470,9 @@ class ChatBackend:
         self.base_url, self.model, self.api_key = base_url.rstrip("/"), model, api_key
         self.temperature, self.timeout, self.extra = temperature, timeout, extra or {}
 
-    def chat(self, messages: List[dict]) -> str:
-        body = {"model": self.model, "messages": messages, "temperature": self.temperature, **self.extra}
+    def chat(self, messages: List[dict], temperature: Optional[float] = None) -> str:
+        t = self.temperature if temperature is None else temperature
+        body = {"model": self.model, "messages": messages, "temperature": t, **self.extra}
         url = self.base_url + ("/chat/completions" if self.base_url.endswith("/v1") else "/v1/chat/completions")
         req = urllib.request.Request(url, data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json",
@@ -416,6 +495,7 @@ Conditions:
   the CONCEPT is on the left side | on the right side | on both sides
   the code CODE is assigned              the code CODE is not assigned
   a code C is assigned                   the code C is a diagnosis|symptom|factor|external code
+  the code C is in FAMILY                (FAMILY is a category or subcategory such as E11.3)
 Consequences:
   the code CODE is assigned              the code CODE is not assigned
   the candidate code of X is assigned    the code CODE precedes the code CODE
@@ -463,20 +543,25 @@ def _first_sentence(reply: str) -> Tuple[Optional[str], str]:
 
 
 class LLMTranslator:
-    """Prompt a chat model, validate with the parser, feed errors back, retry."""
+    """Prompt a chat model, validate with the parser, feed errors back, retry.
+
+    With ``samples > 1`` the whole translate-and-repair loop runs that many times at
+    ``sample_temperature`` and the answers vote. Answers are compared by their compiled Datalog,
+    so two wordings of the same rule agree; a DECLINE is a vote too. The winner is returned with
+    ``agreement``; below ``min_agreement`` it is flagged for review."""
 
     def __init__(self, backend, linker, lexicon: Dict[str, dict], codes: Sequence[str], max_attempts: int = 3,
-                 name: str = "llm"):
+                 name: str = "llm", samples: int = 1, sample_temperature: float = 0.7, min_agreement: float = 0.75):
         self.backend, self.linker, self.lexicon = backend, linker, lexicon
         self.concepts, self.codes, self.max_attempts, self.name = list(lexicon), list(codes), max_attempts, name
+        self.samples, self.sample_temperature, self.min_agreement = samples, sample_temperature, min_agreement
 
-    def translate(self, sentence: str) -> Candidate:
-        hints = normalize(sentence, self.linker)
+    def _once(self, sentence: str, hints: dict, temperature: Optional[float]) -> Candidate:
         msgs = build_messages(sentence, self.concepts, self.codes, hints)
         cand = Candidate(sentence, None, "invalid", backend=self.name)
         for attempt in range(1, self.max_attempts + 1):
             cand.attempts = attempt
-            reply = self.backend.chat(msgs)
+            reply = self.backend.chat(msgs) if temperature is None else self.backend.chat(msgs, temperature=temperature)
             ace, reason = _first_sentence(reply)
             if ace is None:
                 cand.ace, cand.reason = None, reason
@@ -484,7 +569,7 @@ class LLMTranslator:
             rule, err = validate(ace, self.concepts)
             if rule is not None:
                 cand.ace = ace
-                return finish(cand, self.concepts)
+                return ground(finish(cand, self.concepts), hints, self.lexicon)
             cand.ace = ace
             cand.errors.append(err)
             msgs = msgs + [{"role": "assistant", "content": reply},
@@ -492,6 +577,43 @@ class LLMTranslator:
                                                        "Rewrite it, or answer DECLINE with a reason."}]
         cand.status = "invalid"
         return cand
+
+    def translate(self, sentence: str) -> Candidate:
+        hints = normalize(sentence, self.linker)
+        if self.samples <= 1:
+            return self._once(sentence, hints, None)
+        runs = [self._once(sentence, hints, self.sample_temperature) for _ in range(self.samples)]
+        return vote(runs, self.min_agreement)
+
+
+def _vote_key(c: Candidate) -> str:
+    if c.status == "ok":
+        return " | ".join(c.datalog)
+    return "DECLINE" if c.status == "declined" else "INVALID"
+
+
+def vote(runs: List[Candidate], min_agreement: float = 0.75) -> Candidate:
+    """Majority over independent runs; invalid runs count against agreement but cannot win."""
+    from collections import Counter
+
+    keys = [_vote_key(c) for c in runs]
+    counts = Counter(keys)
+    ranked = [k for k, _ in counts.most_common() if k != "INVALID"]
+    if not ranked:
+        best = runs[-1]
+    else:
+        top = counts[ranked[0]]
+        # on a tie, prefer declining: an unsure model should not write a rule
+        tied = [k for k in ranked if counts[k] == top]
+        win = "DECLINE" if "DECLINE" in tied else tied[0]
+        best = runs[keys.index(win)]
+    best.agreement = round(counts[_vote_key(best)] / len(runs), 4)
+    best.votes = {("rule: " + runs[keys.index(k)].ace if k not in ("DECLINE", "INVALID") else k): n
+                  for k, n in counts.items()}
+    best.attempts = sum(c.attempts for c in runs)
+    if best.status == "ok" and best.agreement < min_agreement:
+        best.flags.append(f"samples disagree: {counts[_vote_key(best)]}/{len(runs)} gave this rule")
+    return best
 
 
 # ---------------------------------------------------------------------------- evaluation
@@ -506,12 +628,18 @@ def evaluate_translator(translator, gold_path, concepts: Iterable[str]) -> dict:
     * decision_mcc   - MCC of "translate" vs "decline" against gold (declining an
                        untranslatable guideline counts as correct);
     * correct_mcc    - MCC of "produced an equivalent rule" against "gold has a rule".
+    * flagged        - share of valid rules sent for review (grounding or voting flags);
+    * auto_precision - precision over valid rules that were *not* flagged (what ``--yes`` keeps);
+    * flag_mcc       - over valid rules, MCC of "flagged" against "wrong"; high means the flags
+                       point at the errors rather than at random rules.
     """
     from ..clinical.metrics import mcc
 
     concepts = list(concepts)
     rows = [json.loads(l) for l in Path(gold_path).read_text(encoding="utf-8").splitlines() if l.strip()]
-    produced = valid = equiv = translatable = 0
+    produced = valid = equiv = translatable = flagged = auto_ok = auto_equiv = 0
+    flag_t: List[str] = []
+    flag_p: List[str] = []
     dec_t, dec_p, cor_t, cor_p, details = [], [], [], [], []
     for row in rows:
         cand = translator.translate(row["english"])
@@ -522,18 +650,36 @@ def evaluate_translator(translator, gold_path, concepts: Iterable[str]) -> dict:
         if cand.ace is not None:
             produced += 1
             valid += cand.status == "ok"
+        if cand.status == "ok":
+            flagged += cand.needs_review
+            flag_t.append(str(not same))
+            flag_p.append(str(cand.needs_review))
+            if not cand.needs_review:
+                auto_ok += 1
+                auto_equiv += same
         translatable += gold_rule is not None
         equiv += same
         dec_t.append(str(gold_rule is not None))
         dec_p.append(str(cand.status == "ok"))
         cor_t.append(str(gold_rule is not None))
         cor_p.append(str(same))
-        details.append({"english": row["english"], "status": cand.status, "ace": cand.ace,
-                        "equivalent": same, "reason": cand.reason, "errors": cand.errors})
-    return {"n": len(rows), "parse_rate": round(valid / produced, 4) if produced else 0.0,
+        details.append({"english": row["english"], "status": cand.status, "ace": cand.ace, "why": row.get("why"),
+                        "equivalent": same, "reason": cand.reason, "errors": cand.errors,
+                        "flags": cand.flags, "agreement": cand.agreement})
+    by_why: Dict[str, Dict[str, int]] = {}
+    for d in details:
+        if d["why"]:
+            b = by_why.setdefault(d["why"], {"n": 0, "ok": 0, "equivalent": 0})
+            b["n"] += 1
+            b["ok"] += d["status"] == "ok"
+            b["equivalent"] += d["equivalent"]
+    return {"n": len(rows), "by_why": by_why, "parse_rate": round(valid / produced, 4) if produced else 0.0,
             "precision": round(equiv / valid, 4) if valid else 0.0,
             "equivalence": round(equiv / translatable, 4) if translatable else 0.0,
             "decision_mcc": round(mcc(dec_t, dec_p), 4), "correct_mcc": round(mcc(cor_t, cor_p), 4),
+            "flagged": round(flagged / valid, 4) if valid else 0.0,
+            "auto_precision": round(auto_equiv / auto_ok, 4) if auto_ok else 0.0,
+            "flag_mcc": round(mcc(flag_t, flag_p), 4),
             "details": details}
 
 
@@ -683,7 +829,7 @@ class HFBackend:
         self.tok, self.model, self.max_new_tokens, self.do_sample = tokenizer, model, max_new_tokens, do_sample
         self.proc = AceLogitsProcessor(tokenizer, grammar, max_words=max_words)
 
-    def chat(self, messages: List[dict]) -> str:
+    def chat(self, messages: List[dict], temperature: Optional[float] = None) -> str:
         from transformers import LogitsProcessorList
 
         if getattr(self.tok, "chat_template", None):
@@ -713,8 +859,15 @@ def review(cands: List[Candidate], ask: Callable[[str], str] = input, show: Call
                 continue
         else:
             show(f"   rule:       {c.ace}\n   paraphrase: {c.paraphrase}")
+            if c.agreement is not None:
+                show(f"   agreement:  {c.agreement:.2f}")
+            for f in c.flags:
+                show(f"   REVIEW:     {f}")
             if accept_all:
-                kept.append(c)
+                if c.needs_review:
+                    show("   not accepted automatically (needs review); re-run without --yes")
+                else:
+                    kept.append(c)
                 continue
         while True:
             ans = ask("   [a]ccept, [e]dit, [s]kip? " if c.status == "ok" else "   [e]dit or [s]kip? ").strip().lower()
@@ -725,7 +878,7 @@ def review(cands: List[Candidate], ask: Callable[[str], str] = input, show: Call
                 break
             if ans.startswith("e"):
                 c.ace = ask("   rule: ").strip()
-                c.errors, c.status = [], ""
+                c.errors, c.status, c.flags, c.agreement = [], "", [], None   # a person wrote it
                 finish(c, concepts)
                 show(f"   {c.status}: {c.paraphrase or '; '.join(c.errors)}")
     return kept
@@ -755,7 +908,8 @@ def write_rules(cands: Sequence[Candidate], path, prefix: str = "G", existing: s
 
 def make_translator(lexicon: Dict[str, dict], backend: str = "pattern", base_url: Optional[str] = None,
                     model: Optional[str] = None, api_key: str = "unused", rules_text: str = "",
-                    max_attempts: int = 3, fallback: bool = True):
+                    max_attempts: int = 3, fallback: bool = True, samples: int = 1,
+                    sample_temperature: float = 0.7, min_agreement: float = 0.75):
     """``pattern`` (offline), ``chat`` (OpenAI-compatible endpoint), or ``auto``: patterns first,
     then the chat model for guidelines the patterns decline."""
     from ..clinical import ClinicalLinker
@@ -767,23 +921,27 @@ def make_translator(lexicon: Dict[str, dict], backend: str = "pattern", base_url
     if not (base_url and model):
         raise ValueError("the chat backend needs --base-url and --model (any OpenAI-compatible server)")
     llm = LLMTranslator(ChatBackend(base_url, model, api_key), linker, lexicon,
-                        known_codes(lexicon, rules_text), max_attempts=max_attempts, name=f"chat:{model}")
+                        known_codes(lexicon, rules_text), max_attempts=max_attempts, name=f"chat:{model}",
+                        samples=samples, sample_temperature=sample_temperature, min_agreement=min_agreement)
     if backend == "chat":
         return llm
     return ChainTranslator([pat, llm])
 
 
 class ChainTranslator:
-    """Try translators in order; the first valid rule wins, otherwise the last answer stands."""
+    """Try translators in order; the first valid, unflagged rule wins. If every valid rule is
+    flagged, the first one is returned (still flagged); otherwise the last answer stands."""
 
     def __init__(self, translators):
         self.translators = translators
         self.name = "+".join(t.name for t in translators)
 
     def translate(self, sentence: str) -> Candidate:
-        cand = None
+        cand, flagged = None, None
         for t in self.translators:
             cand = t.translate(sentence)
-            if cand.status == "ok":
+            if cand.status == "ok" and not cand.needs_review:
                 return cand
-        return cand
+            if cand.status == "ok" and flagged is None:
+                flagged = cand
+        return flagged or cand

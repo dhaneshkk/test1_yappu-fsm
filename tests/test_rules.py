@@ -40,7 +40,7 @@ def test_parse_errors_are_precise(sentence, expected):
 
 def test_unknown_concept_rejected(lexicon):
     with pytest.raises(AceError) as e:
-        parse_rule("If the patient has a sepsis then the code A41.9 is assigned.", concepts=lexicon.keys())
+        parse_rule("If the patient has a scurvy then the code E54 is assigned.", concepts=lexicon.keys())
     assert "concept from the lexicon" in str(e.value)
 
 

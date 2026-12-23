@@ -59,21 +59,41 @@ class RuleCoder:
     and rules such as INPT_UNCERTAIN decide what to do with uncertain findings.
     """
 
-    def __init__(self, linker: ClinicalLinker, rules: Union[str, Path, Sequence[AceRule]]):
+    def __init__(self, linker: ClinicalLinker, rules: Union[str, Path, Sequence[AceRule]], ontology=None):
+        """``ontology``: an :class:`~yappu_fsm.ontology.Tabular`. With it, kinds come from the code's
+        chapter, family conditions use the real hierarchy, and the Tabular List's Excludes1 and
+        sequencing notes become facts used by the rules TAB_EXCL1 and TAB_SEQ."""
         self.linker = linker if linker.setting == "outpatient" else ClinicalLinker(linker.lexicon)
-        if isinstance(rules, (str, Path)) and Path(str(rules)).exists():
+        if isinstance(rules, Path) or (isinstance(rules, str) and "\n" not in rules and len(rules) < 4096
+                                        and Path(rules).exists()):
             rules = Path(rules).read_text(encoding="utf-8")
         if isinstance(rules, str):
             rules = parse_rules(rules, concepts=self.linker.lexicon.keys())
         self.rules: List[AceRule] = list(rules)
         self.program: Program = compile_rules(self.rules)
+        self.ontology = ontology
+        if ontology is not None:
+            from ..ontology import tabular_rules
+            for r in tabular_rules():
+                self.program.add(r)
         self.rules_by_id = {r.rid: r for r in self.program.rules}
         # every code the system can mention gets a kind/3 fact
         known = {c for v in self.linker.lexicon.values() for x in v.values() for c in ([x] if isinstance(x, str) else x)}
         for r in self.program.rules:
             for lit in [r.head] + r.body:
-                known |= {a for a in lit.args if isinstance(a, str) and re.match(r"^[A-Z][0-9][0-9A-Z]", a)}
-        self.kind_facts: List[Fact] = [("kind", PATIENT, c, code_kind(c)) for c in sorted(known)]
+                args = lit.args[1:2] if lit.pred == "in_family" else lit.args     # a family is not a code
+                known |= {a for a in args if isinstance(a, str) and re.match(r"^[A-Z][0-9][0-9A-Z]", a)}
+        kind = (lambda c: ontology.kind(c) if c in ontology else code_kind(c)) if ontology is not None else code_kind
+        self.known_codes = sorted(known)
+        self.kind_facts: List[Fact] = [("kind", PATIENT, c, kind(c)) for c in self.known_codes]
+        families = {lit.args[2] for r in self.program.rules for lit in r.body
+                    if lit.pred == "in_family" and isinstance(lit.args[2], str)}
+        known -= families - {c for c in known if any(c == x for v in self.linker.lexicon.values() for x in v.values())}
+        member = (lambda c, f: ontology.in_family(c, f)) if ontology is not None else (lambda c, f: c.startswith(f))
+        self.kind_facts += [("in_family", PATIENT, c, f) for c in self.known_codes for f in sorted(families)
+                            if member(c, f) and c != f]
+        if ontology is not None:
+            self.kind_facts += ontology.facts(self.known_codes, PATIENT)
 
     def _candidates(self, f: Finding) -> List[str]:
         cmap = self.linker.lexicon.get(f.entity, {})
@@ -109,7 +129,11 @@ class RuleCoder:
         final_codes = [f[2] for f in m.query("final")]
         final = _sequence(self._base_order(final_codes, findings, m), [(f[2], f[3]) for f in m.query("precedes")])
         blocked = {f[2]: explain(f) for f in m.query("blocked") if ("code", PATIENT, f[2]) in m.facts}
-        conflicts = [(f[2], f[3], explain(f)) for f in m.query("conflict")]
+        conflicts, seen_pairs = [], set()
+        for f in m.query("conflict"):                 # an Excludes1 pair is often noted at both codes
+            if frozenset(f[2:4]) not in seen_pairs:
+                seen_pairs.add(frozenset(f[2:4]))
+                conflicts.append((f[2], f[3], explain(f)))
         proofs = {c: explain(("final", PATIENT, c)) for c in final}
         return CodingResult(final, blocked, conflicts, proofs, findings, facts, setting)
 
