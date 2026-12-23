@@ -31,20 +31,36 @@ def _linker(path, setting="outpatient"):
     return ClinicalLinker(load_lexicon(path or data_path("icd10cm_example_lexicon.json")), setting=setting)
 
 
-def _coder(lexicon, rules, backend="datalog"):
+def _ontology(arg):
+    """--ontology [PATH]: a Tabular cache/XML/zip, or the default (full cache, else bundled subset)."""
+    if arg is None:
+        return None
+    from .ontology import Tabular, load_default
+    tab = load_default() if arg == "default" else Tabular.load(arg)
+    if tab is None:
+        raise SystemExit("no Tabular List found: run `yappu ontology fetch` or pass --ontology PATH")
+    return tab
+
+
+def _coder(lexicon, rules, backend="datalog", ontology=None):
     from .rules import RuleCoder
-    cls = RuleCoder
+    rules = data_path("icd10cm_rules.ace") if rules in (None, "default") else rules
     if backend == "asp":
-        from .rules.asp import AspRuleCoder as cls
-    return cls(_linker(lexicon), data_path("icd10cm_rules.ace") if rules in (None, "default") else rules)
+        if ontology is not None:
+            raise SystemExit("--ontology is supported by the Datalog backend only")
+        from .rules.asp import AspRuleCoder
+        return AspRuleCoder(_linker(lexicon), rules)
+    return RuleCoder(_linker(lexicon), rules, ontology=ontology)
 
 
 def cmd_code(a):
     text = sys.stdin.read() if a.note in (None, "-") else a.note
     if a.alternatives and a.rules is None:
         a.rules = "default"
+    if a.ontology is not None and a.rules is None:
+        a.rules = "default"
     if a.rules is not None:
-        coder = _coder(a.lexicon, a.rules, "asp" if a.alternatives else a.backend)
+        coder = _coder(a.lexicon, a.rules, "asp" if a.alternatives else a.backend, _ontology(a.ontology))
         res = coder.code(text, a.setting)
         alts = coder.alternatives(text, a.setting) if a.alternatives else None
         if a.json:
@@ -176,6 +192,49 @@ def cmd_ace(a):
     return 0 if all(c.status != "invalid" for c in cands) else 2
 
 
+def cmd_ontology(a):
+    from .clinical import load_lexicon
+    from .ontology import Tabular, check_lexicon, fetch
+    from .ontology.tabular import default_path
+
+    if a.action == "fetch":
+        p = fetch(a.year, a.dest)
+        t = Tabular.load(p)
+        print(f"FY{t.year} Tabular List: {len(t.nodes)} nodes, "
+              f"{sum(t.billable(c) for c in t.nodes)} billable codes without 7th character -> {p}")
+        return 0
+    tab = _ontology(a.path or "default")
+    note = "" if a.path or default_path().exists() else "  (bundled demo subset; run `yappu ontology fetch` for all codes)"
+    if a.action == "show":
+        for c in a.codes:
+            print(tab.show(c) + "\n")
+        print(note.strip()) if note else None
+        return 0 if all(c in tab for c in a.codes) else 1
+    lex = load_lexicon(a.lexicon or data_path("icd10cm_example_lexicon.json"))
+    if a.action == "check":
+        probs = check_lexicon(tab, lex)
+        print("\n".join(probs) or f"all lexicon codes are billable FY{tab.year} codes" + note)
+        return 1 if probs else 0
+    if a.action == "synonyms":
+        from .ontology import synonym_suggestions
+        from .clinical import ClinicalLinker
+        L = ClinicalLinker(lex)
+        for entity, terms in synonym_suggestions(tab, lex).items():
+            new = [t for t in terms if not any(f.entity == entity for f in L.process(t))]
+            if new:
+                print(f"{entity}: " + "; ".join(new))
+        return 0
+    if a.action == "facts":
+        from .rules import RuleCoder
+        coder = RuleCoder(_linker(a.lexicon), data_path("icd10cm_rules.ace") if a.rules is None else a.rules,
+                          ontology=tab)
+        for f in coder.kind_facts:
+            if f[0] in ("excl1", "seq"):
+                rel = "Excludes1" if f[0] == "excl1" else "before"
+                print(f"{f[2]:9s} {rel:9s} {f[3]:9s} | {f[4]}")
+        return 0
+
+
 def cmd_demo_decode(a):
     from .demo import run_demo
     run_demo(seed=a.seed)
@@ -203,6 +262,9 @@ def main(argv=None):
                    help="ASP: list every valid code set when Excludes1 conflicts occur (implies --rules --backend asp)")
     s.add_argument("--rules", nargs="?", const="default",
                    help="apply controlled-English coding rules (default rule set, or a .ace file)")
+    s.add_argument("--ontology", nargs="?", const="default",
+                   help="add ICD-10-CM Tabular List facts (Excludes1, code first / use additional code, "
+                        "families, chapter kinds); implies --rules. PATH or the default cache")
     s.set_defaults(fn=cmd_code)
     s = sub.add_parser("rules", help="check a controlled-English rules file: paraphrases or Datalog")
     s.add_argument("file", nargs="?")
@@ -257,6 +319,16 @@ def main(argv=None):
     s.add_argument("--lexicon")
     s.add_argument("--limit", type=int, default=25)
     s.set_defaults(fn=cmd_ace)
+    s = sub.add_parser("ontology", help="ICD-10-CM Tabular List: fetch from CDC, show codes, check the lexicon")
+    s.add_argument("action", choices=["fetch", "show", "check", "facts", "synonyms"],
+                   help="synonyms: Tabular inclusion terms the linker does not yet map to the lexicon entry")
+    s.add_argument("codes", nargs="*", help="codes for show")
+    s.add_argument("--path", help="Tabular XML, CDC zip or JSON cache (default: cache, else bundled subset)")
+    s.add_argument("--year", type=int, default=2027)
+    s.add_argument("--dest", help="fetch: where to write the JSON cache")
+    s.add_argument("--lexicon")
+    s.add_argument("--rules")
+    s.set_defaults(fn=cmd_ontology)
     s = sub.add_parser("demo-decode", help="offline constrained-decoding demo (needs torch + transformers)")
     s.add_argument("--seed", type=int, default=0)
     s.set_defaults(fn=cmd_demo_decode)

@@ -22,6 +22,7 @@ RUN_TESTS = True          # full pytest suite (~1 min on CPU)
 RUN_SERVER_DEMO = True    # OpenAI-compatible /v1/chat/completions on localhost:8000
 CODING_SETTING = "outpatient"   # or "inpatient"  (ICD-10-CM Official Guidelines IV.H vs II.H)
 RUN_VISION = True         # monochrome YOLOX-Nano + BoT-SORT-style tracking + rule alerts on a sample video
+FETCH_TABULAR = True      # download the full FY2027 ICD-10-CM Tabular List from CDC (~20 MB); else bundled subset
                           # (live laptop camera: run `yappu vision --source 0` on the laptop itself)
 '''
 
@@ -118,6 +119,23 @@ for _f in ("gold_guidelines.jsonl", "gold_guidelines_heldout.jsonl", "gold_guide
     print(f"  {_f:32s} parse={_r['parse_rate']:.2f} precision={_r['precision']:.2f} "
           f"equivalence={_r['equivalence']:.2f} decision MCC={_r['decision_mcc']:.2f} "
           f"flagged={_r['flagged']:.2f} auto precision={_r['auto_precision']:.2f}")
+
+# 3d ── ICD-10-CM Tabular List as an ontology ─────────────────────────────────
+banner("3d · ICD-10-CM Tabular List: Excludes1 conflicts and Code-first sequencing")
+from yappu_fsm.ontology import check_lexicon, load_default
+from yappu_fsm.ontology.tabular import fetch, default_path
+if FETCH_TABULAR and not default_path().exists():
+    try:
+        print("fetched", fetch())
+    except Exception as exc:                      # offline: the bundled subset is used
+        print("fetch failed, using the bundled subset:", exc)
+_tab = load_default()
+print(f"FY{_tab.year} Tabular: {len(_tab.nodes)} nodes;", "lexicon OK" if not check_lexicon(_tab, LEX) else check_lexicon(_tab, LEX))
+print(_tab.show("E11.3291").splitlines()[0])
+_oc = RuleCoder(ClinicalLinker(LEX), data_path("icd10cm_rules.ace"), ontology=_tab)
+for _n in ["T1DM and T2DM both listed. Mild NPDR OD.", "Septic shock. Sepsis. Long term insulin use. T2DM."]:
+    _r = _oc.code(_n)
+    print(f"  {_n}\n    codes {_r.codes}  conflicts {[(a, b) for a, b, _ in _r.conflicts]}")
 
 # 4 ── constrained decoding through model.generate() ──────────────────────────
 banner("4 · Constrained decoding (random tiny GPT-2: validity comes from the processor)")

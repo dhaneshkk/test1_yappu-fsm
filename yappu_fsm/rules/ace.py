@@ -22,6 +22,7 @@ Grammar (one rule per sentence)::
               | "the code" (CODE|VAR) "is" ["not"] "assigned"
               | "a code" VAR "is assigned"                      (introduces a code variable)
               | "the code" (CODE|VAR) "is a" KIND "code"       KIND: diagnosis | symptom | factor | external
+              | "the code" (CODE|VAR) "is in" FAMILY           FAMILY: a category or subcategory, e.g. E11.3
     conseq   := "the code" CODE "is" ["not"] "assigned"
               | "the candidate code of" VAR "is assigned"
               | "the code" (CODE|VAR) "precedes the code" (CODE|VAR)
@@ -30,7 +31,7 @@ Grammar (one rule per sentence)::
     term     := ("a"|"an") CONCEPT | ("a"|"an") "diagnosis" VAR | VAR | "the" CONCEPT
 
 Datalog vocabulary produced: patient/1 (implicit in every rule), has/2, uncertain/2, history/2, family/2, setting/2,
-side/3, candidate/3, kind/3, code/2, blocked/2, precedes/3, conflict/3 and the built-in
+side/3, candidate/3, kind/3, in_family/3, code/2, blocked/2, precedes/3, conflict/3 and the built-in
 ``final(P, C) :- code(P, C), not blocked(P, C).``
 """
 
@@ -78,6 +79,7 @@ class Atom:
             "side": f"{a[0]} is on side {a[1]}",
             "code": f"code {a[0]} is assigned",
             "kind": f"code {a[0]} is a {a[1]} code",
+            "in_family": f"code {a[0]} is in {a[1]}",
             "not_code": f"it is false that code {a[0]} is assigned",
             "assign": f"code {a[0]} is assigned",
             "assign_candidate": f"the candidate code of {a[0]} is assigned",
@@ -246,6 +248,9 @@ class _Parser:
             self.phrase("the code")
             c = self.code_or_var()
             self.word("is")
+            if self.peek().lower() == "in":            # code family: the code C is in E11.3
+                self.i += 1
+                return Atom("in_family", (c, self.code()))
             if self.peek().lower() == "a":
                 self.i += 1
                 k = self.word(*KINDS)
