@@ -26,6 +26,10 @@ RULE_NOTES = [
     "T1DM noted; also T2DM per old records.",
     "Cough for three days. Family history of HTN. Probable CAP. Pt with T2DM and CKD.",
     "History of CVA. Headache. Left knee osteoarthritis.",
+    "HTN. CKD not related to hypertension. T2DM.",
+    "Severe sepsis. Sepsis.",
+    "Rt femoral neck fracture, initial encounter. Cough.",
+    "Femoral neck fracture, routine healing.",
 ]
 
 
@@ -122,6 +126,8 @@ def rules_data():
             entry["facts"][setting] = [list(f) for f in res.facts]
             entry["expected"][setting] = {"codes": res.codes, "blocked": sorted(res.blocked),
                                           "conflicts": [[a, b] for a, b, _ in res.conflicts]}
+            if res.incomplete:
+                entry["expected"][setting]["incomplete"] = res.incomplete
             entry["findings"] = [{"entity": f.entity, "assertion": f.assertion, "codes": f.codes} for f in res.findings]
         notes.append(entry)
     # expected results with each rule disabled (for the JS port test)
@@ -132,6 +138,91 @@ def rules_data():
         ablation[r.rid] = {n: sub.code(n, "inpatient").codes for n in RULE_NOTES}
     return {"rules": rules, "clauses": clauses, "notes": notes, "ablation": ablation,
             "datalog": coder.program.to_text()}
+
+
+def grammar_spec():
+    """Everything the JS port of AceGrammar needs (docs/src/acegrammar.js)."""
+    from yappu_fsm.rules.ace import KINDS
+    from yappu_fsm.rules.translate import (ENCOUNTER_WORDS, SETTING_WORDS, SEVENTH_CHARS, VAR_NAMES, AceGrammar,
+                                           known_codes)
+    rules_text = pathlib.Path(data_path("icd10cm_rules.ace")).read_text(encoding="utf-8")
+    g = AceGrammar(LEX, known_codes(LEX, rules_text))
+    return {"cond": g.cond, "conseq": g.conseq, "concepts": g.concepts, "codes": g.codes, "families": g.families,
+            "kinds": list(KINDS), "settings": list(SETTING_WORDS), "encounters": list(ENCOUNTER_WORDS),
+            "chars": list(SEVENTH_CHARS), "varNames": list(VAR_NAMES)}
+
+
+def translator_data():
+    """Pattern scores on every guideline gold set, and the LLM results committed under docs/eval/."""
+    from yappu_fsm.rules.translate import PatternTranslator, evaluate_translator
+    tr = PatternTranslator(ClinicalLinker(LEX), LEX)
+    sets = ["gold_guidelines.jsonl", "gold_guidelines_heldout.jsonl", "gold_guidelines_wild.jsonl",
+            "gold_guidelines_official.jsonl"]
+    pat = {}
+    for g in sets:
+        r = evaluate_translator(tr, data_path(g), LEX)
+        pat[g] = {k: r[k] for k in ("n", "parse_rate", "precision", "equivalence", "decision_mcc", "flagged",
+                                    "auto_precision")}
+        if r["by_why"]:
+            pat[g]["by_why"] = r["by_why"]
+    llm = []
+    for f in sorted((ROOT / "docs" / "eval").glob("*.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        llm.append({"model": d["model"], "samples": d.get("samples", 1),
+                    "results": {k: {m: v[m] for m in ("n", "parse_rate", "precision", "equivalence", "decision_mcc",
+                                                      "flagged", "auto_precision") if m in v}
+                                for k, v in d["results"].items()},
+                    "traces": d.get("traces", [])})
+    return {"patterns": pat, "llm": llm}
+
+
+def ontology_data():
+    """Code explorer and Tabular-aware coding examples (bundled subset, so it builds offline)."""
+    from yappu_fsm.ontology import load_default
+    from yappu_fsm.rules import RuleCoder
+    tab = load_default(allow_subset=True)
+    codes = ["E11.3291", "E11.22", "N18.9", "I12.9", "I11.0", "R65.21", "Z79.4", "Z87.891", "F17.210", "S72.001"]
+    show = {c: tab.show(c) for c in codes if c in tab}
+    coder = RuleCoder(ClinicalLinker(LEX), data_path("icd10cm_rules.ace"), ontology=tab)
+    examples = []
+    for n in ["T1DM and T2DM both listed. Mild NPDR OD.", "Septic shock. Sepsis. Long term insulin use. T2DM.",
+              "Former smoker, current smoker. HTN and heart failure."]:
+        r = coder.code(n)
+        examples.append({"note": n, "codes": r.codes, "conflicts": [[a, b] for a, b, _ in r.conflicts],
+                         "report": r.report()})
+    return {"year": tab.year, "show": show, "examples": examples}
+
+
+def index_data(sample=2500, seed=5):
+    """A sample of the Index lexicon for the in-browser lookup, plus the code-level scores."""
+    import random
+
+    from yappu_fsm.clinical.metrics import evaluate_codes
+    from yappu_fsm.ontology.index import index_linker, load_default_index
+    idx = load_default_index()
+    if idx is None:
+        return None
+    L = index_linker(LEX, idx.entries)
+    curated = ClinicalLinker(LEX)
+    scores = {}
+    for g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl"):
+        scores[g] = {}
+        for name, lk in (("curated", curated), ("index", L)):
+            r = evaluate_codes(lambda n: ClinicalLinker.allowed_codes(lk.process(n)), data_path(g))
+            scores[g][name] = {k: r[k] for k in ("n", "precision", "recall", "f1", "mcc")}
+            if name == "index":
+                scores[g]["errors"] = r["errors"]
+    rng = random.Random(seed)
+    keys = sorted(k for k in idx.entries if " " in k and len(k) < 48)
+    pick = set(rng.sample(keys, min(sample, len(keys))))
+    for g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl"):
+        for line in pathlib.Path(data_path(g)).read_text(encoding="utf-8").splitlines():
+            for f in L.process(json.loads(line)["note"]):
+                pick.add(f.entity)
+    pick |= {"chronic kidney disease", "acute appendicitis", "iron deficiency anemia", "kidney stone", "smoker"}
+    entries = {k: idx.entries[k] for k in sorted(pick) if k in idx.entries}
+    return {"n_entries": len(idx.entries), "n_combinations": len(idx.combinations), "sample": entries,
+            "stats": dict(idx.stats), "scores": scores}
 
 
 def vision_data(video=None, model=None, frames=300):
@@ -236,6 +327,10 @@ def main():
                     for e in lex.entries],
         "icd_lexicon_size": len(LEX),
         "rules": rules_data(),
+        "grammar": grammar_spec(),
+        "translator": translator_data(),
+        "ontology": ontology_data(),
+        "index": index_data(),
     "vision": vision_data(),
     "timer_ref": timer_reference(),
         "gold_sets": gold_summary(),
@@ -247,6 +342,12 @@ def main():
     }
     out = ROOT / "docs" / "tutorial_data.json"
     out.parent.mkdir(exist_ok=True)
+    if out.exists():                       # keep sections whose inputs are not available here
+        old = json.loads(out.read_text(encoding="utf-8"))
+        for k in ("vision", "index"):
+            if data.get(k) is None and old.get(k) is not None:
+                data[k] = old[k]
+                print(f"kept the previously exported '{k}' data (its inputs are not available)")
     out.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     print(out, out.stat().st_size, "bytes")
 

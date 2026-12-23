@@ -347,6 +347,42 @@ mechanism works; they are not a measure of any real model. No real LLM has been 
 `yappu ace eval -v --backend chat --samples 5 --base-url ... --model ...` to measure one; watch
 `auto precision` and `flag MCC`.
 
+### More sentence forms: first-listed, 7th characters, relatedness
+
+Three forms cover the most common reasons the official-guidelines rows could not be written:
+
+```text
+If a code C is assigned and the code C is in R65.2 then the code C is not first-listed.        (I.C.1.d.3)
+If the code O80 is assigned then the code O80 is first-listed.                                  (I.C.15.n.1)
+If the encounter is an initial-encounter and a code C is assigned and the code C needs a 7th character
+   then the 7th character A is added to the code C.                                             (I.A.2)
+If the patient has a hypertension and the patient has a chronic-kidney-disease and the chronic-kidney-disease
+   is not documented as unrelated to the hypertension then the code I12.9 is assigned ...      (I.A.15, I.C.9.a.2)
+If the patient has a anemia and the anemia is due to the chronic-kidney-disease then the code D63.1 is assigned.
+```
+
+* **First-listed.** `first/2` moves a code to the front. `not_first/2` moves it behind the
+  first code that may be first-listed.
+* **7th characters.** The linker reads the encounter type (initial encounter or active
+  treatment, subsequent encounter or routine healing, sequela or late effect) as a fact
+  `encounter/2`. Lexicon entries with `SEVENTH_*` keys give `needs7/2`. A rule adds the
+  character, and the coder composes the code with placeholder X (`T28.40` + D → `T28.40XD`).
+  With the Tabular attached, the composed code is checked. A code that still has no character
+  is reported as **INCOMPLETE**, never guessed. The bundled SEV_INITIAL, SEV_SUBSEQUENT and
+  SEV_SEQUELA rules map A, D and S.
+* **Relatedness.** The linker reads `due_to/3` and `unrelated/3` from the words between two
+  findings in one clause: "due to", "secondary to", "caused by", "from", "in the setting of",
+  "causing"; and "not related to", "unrelated to", "not due to". "not related to" and
+  "not caused by" are NegEx pseudo-triggers now, so the condition after them is not negated.
+  The bundled HTN_CKD rule now waits for "not documented as unrelated": "HTN. CKD not related
+  to hypertension." gives I10 + N18.9.
+
+On the official set, four rows became rules: R65.2 never principal, O80 principal, Z34
+first-listed, and CKD not hypertensive when documented as unrelated. The table above shows the
+labels before that change. The pattern baseline's equivalence on the official set drops from
+0.38 to 0.32, because the patterns cannot write the new forms. Time windows ("within four weeks
+of an MI") are not done; they need dates in the notes.
+
 ### ICD-10-CM Tabular List as an ontology (`yappu ontology`)
 
 `yappu_fsm/ontology` loads the CDC/NCHS ICD-10-CM Tabular List XML (FY2027, public domain): the
@@ -407,7 +443,7 @@ Tabular facts). The ASP backend does not take `--ontology`.
 ### Lexicon from the Alphabetic Index (`--index`)
 
 `yappu ontology fetch` also builds a linker lexicon from the ICD-10-CM Alphabetic Index in the same
-CDC zip: 188,129 phrases, about 15 s. `yappu_fsm/ontology/index.py` explains the conversion:
+CDC zip: 199,431 phrases, about 15 s. `yappu_fsm/ontology/index.py` explains the conversion:
 
 * **Phrases.** Modifiers go in front of the main term: "Disease, kidney, chronic" becomes
   "chronic kidney disease". The builder also handles alternatives ("Infarct, infarction",
@@ -415,7 +451,8 @@ CDC zip: 188,129 phrases, about 15 s. `yappu_fsm/ontology/index.py` explains the
   ("urinary (tract)"), the other word order, and the "X of Y" form.
 * **Codes.** Every code is checked against the Tabular List. An incomplete code ("M25.56-")
   becomes a right / left / bilateral / unspecified map when its children are named that way.
-  Codes that need a 7th character are left out (9,489), because they need the encounter type.
+  A leaf that takes a 7th character is stored as `SEVENTH_UNSPECIFIED`, and the SEV_* rules add
+  A / D / S from the encounter type (see "More sentence forms" below).
 * **Synonyms, history and combinations.** "see" entries become synonyms ("smoker" takes the
   code of "Dependence, drug, nicotine"). "History, personal/family" adds HISTORICAL_ and
   FAMILY_HISTORY_ codes. "with" entries become combination-rule suggestions: 137 rules that pass

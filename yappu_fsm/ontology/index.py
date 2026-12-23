@@ -19,8 +19,8 @@ The Index is organised by main term (the condition) with indented modifiers:
 * **Codes.** An Index code can be incomplete ("M25.55-"). Every code is checked against the
   Tabular List. A billable code is used as it is. An incomplete code whose children are the
   right / left / bilateral / unspecified forms becomes a laterality map (PRESENT_RIGHT, ...).
-  Anything else is skipped and counted, including codes that need a 7th character, which
-  require the encounter type.
+  A leaf code that takes a 7th character is stored as SEVENTH_UNSPECIFIED: the coder's rules
+  add A / D / S from the encounter type. Anything else is skipped and counted.
 * **"see" entries** become synonyms: the target path is resolved and its code reused
   ("smoker" -> the code of "Dependence, drug, nicotine").
 * **History.** "History, personal (of), X" and "History, family (of), X" add HISTORICAL_ and
@@ -197,6 +197,9 @@ def resolve_code(tab: Tabular, code: str) -> Tuple[Optional[Dict[str, object]], 
         return None, "unknown"
     node = tab.nodes[c]
     if node.seventh:
+        # a leaf that takes a 7th character: the coder adds it from the encounter type (rules SEV_*)
+        if not node.children and not code.endswith("-"):
+            return {"SEVENTH_UNSPECIFIED": c}, "seventh"
         return None, "needs_7th"
     # one level of children named by side
     sides: Dict[str, object] = {}
@@ -293,6 +296,8 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 2, 
 
     for m in nodes:
         mains = _main_forms(m)
+        if _clean(m.title) == "history":            # handled as HISTORICAL_/FAMILY_ keys, not as phrases
+            continue
         if not mains or _clean(m.title) in NOT_AUTOCODED or "meaning" in m.nemod.lower():
             stats["not_autocoded"] += 1
             continue

@@ -32,6 +32,8 @@ from .ace import CODE_RE, KINDS, AceError, AceRule, compile_rules, parse_rule
 
 ARTICLES = ("a", "an")
 SETTING_WORDS = ("outpatient-encounter", "inpatient-encounter")
+ENCOUNTER_WORDS = ("initial-encounter", "subsequent-encounter", "sequela-encounter")
+SEVENTH_CHARS = ("A", "D", "S")
 VAR_NAMES = tuple("XYZWVUCDEFGH")
 
 # ---------------------------------------------------------------------------- grammar automaton
@@ -55,6 +57,10 @@ def _cond_templates() -> List[List[str]]:
     out += _expand(["a", "relative", "of", "the", "patient", "has"], _TERM)
     for art in ARTICLES:
         out.append(["the", "encounter", "is", art, "SET"])
+        out.append(["the", "encounter", "is", art, "ENC"])
+    out.append(["the", "C", "is", "due", "to", "the", "C"])
+    out.append(["the", "C", "is", "documented", "as", "unrelated", "to", "the", "C"])
+    out.append(["the", "C", "is", "not", "documented", "as", "unrelated", "to", "the", "C"])
     for who in ("C", "VB"):
         for side in ("left", "right"):
             out.append(["the", who, "is", "on", "the", side, "side"])
@@ -64,12 +70,17 @@ def _cond_templates() -> List[List[str]]:
         out.append(["the", "code", c, "is", "not", "assigned"])
         out.append(["the", "code", c, "is", "a", "KIND", "code"])
         out.append(["the", "code", c, "is", "in", "F"])
+        out.append(["the", "code", c, "needs", "a", "7th", "character"])
     out.append(["a", "code", "VN", "is", "assigned"])
     return out
 
 
 def _conseq_templates() -> List[List[str]]:
     out = [["the", "code", "K", "is", "assigned"], ["the", "code", "K", "is", "not", "assigned"],
+           ["the", "code", "K", "is", "first-listed"], ["the", "code", "K", "is", "not", "first-listed"],
+           ["the", "code", "VB", "is", "first-listed"], ["the", "code", "VB", "is", "not", "first-listed"],
+           ["the", "7th", "character", "CH", "is", "added", "to", "the", "code", "VB"],
+           ["the", "7th", "character", "CH", "is", "added", "to", "the", "code", "K"],
            ["the", "candidate", "code", "of", "VB", "is", "assigned"], ["the", "codes", "K", "and", "K", "conflict"]]
     for a in ("K", "VB"):
         for b in ("K", "VB"):
@@ -112,6 +123,10 @@ class AceGrammar:
             return list(KINDS)
         if slot == "F":
             return self.families
+        if slot == "ENC":
+            return list(ENCOUNTER_WORDS)
+        if slot == "CH":
+            return list(SEVENTH_CHARS)
         if slot == "SET":
             return list(SETTING_WORDS)
         return [slot]
@@ -129,6 +144,10 @@ class AceGrammar:
             return word in KINDS
         if slot == "F":
             return word in self.families if self.families else bool(CODE_RE.match(word))
+        if slot == "ENC":
+            return word in ENCOUNTER_WORDS
+        if slot == "CH":
+            return word in SEVENTH_CHARS
         if slot == "SET":
             return word in SETTING_WORDS
         return word.lower() == slot
@@ -496,10 +515,13 @@ Conditions:
   the code CODE is assigned              the code CODE is not assigned
   a code C is assigned                   the code C is a diagnosis|symptom|factor|external code
   the code C is in FAMILY                (FAMILY is a category or subcategory such as E11.3)
+  the code C needs a 7th character       the encounter is an initial-encounter|subsequent-encounter|sequela-encounter
+  the CONCEPT is due to the CONCEPT      the CONCEPT is [not] documented as unrelated to the CONCEPT
 Consequences:
   the code CODE is assigned              the code CODE is not assigned
   the candidate code of X is assigned    the code CODE precedes the code CODE
-  the codes CODE and CODE conflict
+  the codes CODE and CODE conflict       the code CODE is [not] first-listed
+  the 7th character A|D|S is added to the code C
 Rules: present tense; an article before every concept; concepts are written with hyphens and must
 come from the CONCEPTS list; codes are written exactly (E11.22); variables are single capital letters.
 """

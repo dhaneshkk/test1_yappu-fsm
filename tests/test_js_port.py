@@ -95,3 +95,41 @@ for (const key of Object.keys(ref.expected)) {{
 console.log(JSON.stringify(out));"""
     out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
     assert out == ref["expected"]
+
+
+GRAMMAR_JS = pathlib.Path(__file__).resolve().parents[1] / "docs" / "src" / "acegrammar.js"
+
+
+@pytest.mark.skipif(not GRAMMAR_JS.exists(), reason="docs/src missing")
+def test_js_grammar_matches_python():
+    """The tutorial's predictive editor gives the same next words as AceGrammar on random prefixes."""
+    import importlib.util
+    import random
+    import sys
+    tools = pathlib.Path(__file__).resolve().parents[1] / "tools" / "export_tutorial_data.py"
+    spec = importlib.util.spec_from_file_location("export_tutorial_data", tools)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["export_tutorial_data"] = mod
+    spec.loader.exec_module(mod)
+    gs = mod.grammar_spec()
+    from yappu_fsm.rules.translate import AceGrammar
+    g = AceGrammar(gs["concepts"], gs["codes"], gs["families"])
+    rng, prefixes = random.Random(11), []
+    for _ in range(60):
+        w = []
+        while not g.is_complete(w):
+            prefixes.append(list(w))
+            w.append(rng.choice(g.next_words(w)))
+        prefixes.append(list(w))
+    prefixes = prefixes[::3] + [["If", "the", "patient", "is"]]
+    script = f"""
+const AG = require({json.dumps(str(GRAMMAR_JS))});
+const g = AG.make({json.dumps(gs)});
+const ps = {json.dumps(prefixes)};
+console.log(JSON.stringify(ps.map((p) => [g.nextWords(p), g.isComplete(p)])));"""
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write(script)                       # too long for "node -e"
+    out = json.loads(subprocess.run(["node", f.name], capture_output=True, text=True, check=True).stdout)
+    for p, (nxt, done) in zip(prefixes, out):
+        assert nxt == g.next_words(p) and done == g.is_complete(p), p

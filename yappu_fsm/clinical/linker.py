@@ -159,7 +159,9 @@ class ClinicalLinker:
     # Pseudo-triggers stop a NEGATED trigger from opening a scope (NegEx [PSEU]).
     PSEUDO_TRIGGERS = [r"\bno change\b", r"\bno increase\b", r"\bnot only\b", r"\bgram negative\b",
                        r"\bwithout difficulty\b", r"\bnot (?:been )?ruled out\b", r"\bnot rule out\b",
-                       r"\bcannot be ruled out\b", r"\bno further\b", r"\bnot certain whether\b"]
+                       r"\bcannot be ruled out\b", r"\bno further\b", r"\bnot certain whether\b",
+                       # relatedness, not negation: "CKD not related to hypertension" keeps hypertension
+                       r"\bnot (?:related|due|secondary|attributed|attributable) to\b", r"\bnot caused by\b"]
     # CONJ terminators end a scope inside a clause (NegEx [CONJ]).
     CONJ = [r"\baside from\b", r"\bapart from\b", r"\bsecondary to\b", r"\bcause of\b", r"\bsource of\b",
             r"\bdue to\b", r"\bexcept\b"]

@@ -392,6 +392,10 @@ def check_lexicon(tab: Tabular, lexicon: Dict[str, dict]) -> List[str]:
             for c in ([v] if isinstance(v, str) else v):
                 if c not in tab:
                     out.append(f"{entity} [{key}]: {c} is not in the FY{tab.year} Tabular List")
+                elif key.startswith("SEVENTH"):
+                    n = tab.nodes.get(c)
+                    if n is None or n.children or not n.seventh:
+                        out.append(f"{entity} [{key}]: {c} does not take a 7th character")
                 elif not tab.billable(c):
                     out.append(f"{entity} [{key}]: {c} is not billable ({tab.desc(c)})")
     return out

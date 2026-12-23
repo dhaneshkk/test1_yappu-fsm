@@ -98,15 +98,38 @@ const RJ = (() => {
     return out;
   }
 
+  // first-listed: rule-chosen codes go to the front; a never-first code moves behind the first code that may be first
+  function firstListed(codes, first, never) {
+    const out = codes.filter((c) => first.has(c)).concat(codes.filter((c) => !first.has(c)));
+    if (out.length && never.has(out[0])) {
+      const k = out.findIndex((c) => !never.has(c));
+      if (k > 0) out.unshift(out.splice(k, 1)[0]);
+    }
+    return out;
+  }
+  // S72.001 + A -> S72.001A; T28.40 + D -> T28.40XD (placeholder X up to 6 characters)
+  function composeSeventh(base, ch) {
+    const raw = base.replace(".", "").padEnd(6, "X") + ch;
+    return raw.slice(0, 3) + "." + raw.slice(3);
+  }
+
   function code(clauses, facts, findings, disabled = new Set()) {
     const active = clauses.filter((c) => !disabled.has(c.base));
     const m = run(active, facts);
     const finals = m.query("final").map((f) => f[2]);
-    const codes = sequence(baseOrder(finals, findings, m), m.query("precedes").map((f) => [f[2], f[3]]));
+    let codes = sequence(baseOrder(finals, findings, m), m.query("precedes").map((f) => [f[2], f[3]]));
+    codes = firstListed(codes, new Set(m.query("first").map((f) => f[2])), new Set(m.query("not_first").map((f) => f[2])));
+    const ext = new Map();
+    m.query("ext").slice().sort().forEach((f) => { if (!ext.has(f[2])) ext.set(f[2], f[3]); });
+    const needs = new Set(m.query("needs7").map((f) => f[2]));
+    const incomplete = codes.filter((c) => needs.has(c) && !ext.has(c));
+    codes = codes.map((c) => (needs.has(c) && ext.has(c) ? composeSeventh(c, ext.get(c)) : c));
     const blocked = m.query("blocked").map((f) => f[2]).filter((c) => m.has(["code", PATIENT, c]));
     const conflicts = m.query("conflict").map((f) => [f[2], f[3]]);
-    return { m, codes, blocked: [...new Set(blocked)].sort(), conflicts };
+    const seenPairs = new Set(), uniq = [];
+    for (const [a, b] of conflicts) { const k = [a, b].sort().join("|"); if (!seenPairs.has(k)) { seenPairs.add(k); uniq.push([a, b]); } }
+    return { m, codes, blocked: [...new Set(blocked)].sort(), conflicts: uniq, incomplete };
   }
-  return { run, explain, code };
+  return { run, explain, code, composeSeventh };
 })();
 if (typeof module !== "undefined") module.exports = RJ;

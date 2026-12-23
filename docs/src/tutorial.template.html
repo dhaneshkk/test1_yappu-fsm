@@ -264,8 +264,15 @@ footer { margin-top: 60px; color: var(--muted); font-size: 14px; max-width: 66ch
     <li><a href="#vision"><span class="n">15</span>Seeing in grey</a></li>
     <li><a href="#tracks"><span class="n">16</span>Tracks as state machines</a></li>
     <li><a href="#alerts"><span class="n">17</span>Rules over time</a></li>
+    <li class="part">Part V · From guidelines to rules</li>
+    <li><a href="#editor"><span class="n">18</span>A predictive editor</a></li>
+    <li><a href="#repair"><span class="n">19</span>Repair, vote, flag</a></li>
+    <li><a href="#forms"><span class="n">20</span>New sentence forms</a></li>
+    <li class="part">Part VI · The official code set</li>
+    <li><a href="#tabular"><span class="n">21</span>The Tabular List</a></li>
+    <li><a href="#index"><span class="n">22</span>The Alphabetic Index</a></li>
     <li class="part">Use it</li>
-    <li><a href="#run"><span class="n">18</span>Run it yourself</a></li>
+    <li><a href="#run"><span class="n">23</span>Run it yourself</a></li>
   </ol>
 </nav>
 
@@ -273,7 +280,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 14px; max-width: 66ch
 <header class="hero">
   <div class="eyebrow">An interactive tutorial for yappu-fsm</div>
   <h1>How a 2,000-year-old meter teaches machines to stay in line</h1>
-  <p class="lede">Tamil prosody turns poetry into a finite-state machine. This tutorial builds that machine one rule at a time, uses it to steer a language model, and then applies the same idea to patient charts: NegEx scopes decide what is negated, coding rules written as plain English sentences run as Datalog, and a trie makes invented ICD-10-CM codes impossible. Part IV gives the machine eyes: a monochrome camera, YOLOX-Nano, a tracker, and alerts that arrive with proofs.</p>
+  <p class="lede">Tamil prosody turns poetry into a finite-state machine. This tutorial builds that machine one rule at a time, uses it to steer a language model, and then applies the same idea to patient charts: NegEx scopes decide what is negated, coding rules written as plain English sentences run as Datalog, and a trie makes invented ICD-10-CM codes impossible. Part IV gives the machine eyes: a monochrome camera, YOLOX-Nano, a tracker, and alerts that arrive with proofs. Parts V and VI turn plain-English guidelines into rules, and bring in the official ICD-10-CM Tabular List and Alphabetic Index.</p>
   <div class="legend-row">
     <span><i class="sw" style="background:var(--ner)"></i>Ner asai (1)</span>
     <span><i class="sw" style="background:var(--nirai)"></i>Nirai asai (0)</span>
@@ -622,9 +629,88 @@ footer { margin-top: 60px; color: var(--muted); font-size: 14px; max-width: 66ch
   <div class="bench"><h4>Real alerts from the clip, with proofs</h4><div class="alertlist" id="vAlerts"></div></div>
 </section>
 
+<!-- ══════════════ 18 EDITOR ══════════════ -->
+<section class="ch" id="editor">
+  <div class="eyebrow">Chapter 18 · Writing rules word by word</div>
+  <h2>An editor that only offers words the language allows</h2>
+  <div class="prose">
+    <p>Attempto's own tools help people write controlled English with a <i>predictive editor</i>: after each word, the editor offers only the words that can follow. <code>AceGrammar</code> does the same for the coding-rule language. It is a word-level automaton built from the grammar, with lexicon concepts and known codes as its content words. A test walks it at random and checks that every sentence it completes parses and compiles to a stratified program. The automaton also drives <code>AceLogitsProcessor</code>, which masks a language model's tokens the same way.</p>
+    <p>Below, the automaton runs in your browser: a JavaScript port that a test compares with the Python one on random prefixes. Type, or click a suggested word.</p>
+  </div>
+  <div class="bench">
+    <h4>Predictive rule editor</h4>
+    <textarea id="edIn" rows="2" style="width:100%; font:15px var(--f-mono)" aria-label="rule being written">If the patient has a</textarea>
+    <div class="row" style="margin:8px 0"><span id="edStatus" style="font:600 14px var(--f-display)"></span><span style="flex:1"></span><button id="edUndo">Undo word</button><button id="edClear">Clear</button></div>
+    <div id="edNext" class="row" style="flex-wrap:wrap; gap:6px" aria-live="polite"></div>
+  </div>
+</section>
+
+<!-- ══════════════ 19 REPAIR ══════════════ -->
+<section class="ch" id="repair">
+  <div class="eyebrow">Chapter 19 · From plain English</div>
+  <h2>Repair, vote, flag: turning guidelines into rules</h2>
+  <figure class="comic" id="strip10"></figure>
+  <div class="prose">
+    <p><code>yappu ace translate</code> turns plain-English guidelines into rules. The offline patterns handle common phrasings and decline everything else. A chat model behind any OpenAI-compatible <code>/v1/chat/completions</code> endpoint takes the rest. The parser checks every reply. A rejected reply goes back to the model with the parser's exact message, for example <i>expected 'a' at word 2</i>. The model may also answer DECLINE for text that is not a rule, such as "query the provider".</p>
+    <p>A sentence that parses can still mean the wrong thing, so two more checks follow. <b>Grounding</b> flags a rule that uses a code or concept the guideline doesn't mention, or that drops one it does. <b>Voting</b> runs the whole loop several times and compares the answers by their compiled Datalog. Flagged rules are never accepted by <code>--yes</code>; a person reviews the paraphrase.</p>
+    <p>Gold sets: dev, held-out, "wild" (phrasings nothing was tuned on), and 108 statements from the FY2027 Official Guidelines. Each row is hand-labelled with a rule, or with why no rule can be written yet. A row counts as correct only when its Datalog equals the gold rule's.</p>
+  </div>
+  <div class="bench"><h4>Scores</h4><div id="trScores"></div><p class="mono" id="trNote" style="font-size:13px; margin:8px 0 0"></p></div>
+  <div class="bench"><h4>Official guidelines: what each row needs</h4><div id="trWhy"></div></div>
+</section>
+
+<!-- ══════════════ 20 FORMS ══════════════ -->
+<section class="ch" id="forms">
+  <div class="eyebrow">Chapter 20 · Growing the language</div>
+  <h2>First-listed codes, 7th characters, and "due to"</h2>
+  <div class="prose">
+    <p>Many guidelines could not be written as rules because the language had no words for them. Three sentence forms close the most frequent gaps:</p>
+    <ul>
+      <li><b>Position:</b> <code>the code C is not first-listed</code> (R65.2 is never principal, I.C.1.d.3), and <code>the code O80 is first-listed</code>.</li>
+      <li><b>Encounter:</b> <code>the encounter is an initial-encounter</code> plus <code>the code C needs a 7th character</code>, then <code>the 7th character A is added to the code C</code>. With placeholder X, S72.001 becomes S72.001A and T28.40 becomes T28.40XD. A code that still has no character is reported as incomplete, not guessed.</li>
+      <li><b>Relatedness:</b> <code>the anemia is due to the chronic-kidney-disease</code>, and <code>the chronic-kidney-disease is not documented as unrelated to the hypertension</code>. The second form implements the "with" convention (I.A.15): conditions are presumed linked unless the provider says otherwise. The linker reads "due to", "secondary to", "causing" and "not related to" between two findings of one clause; "not related to" no longer counts as a negation.</li>
+    </ul>
+    <p>The rule workbench in chapter 11 now includes these rules and notes: <i>HTN. CKD not related to hypertension.</i>, <i>Severe sepsis. Sepsis.</i>, and the two femoral-neck-fracture notes. The browser engine adds the 7th characters and applies first-listed positions, and a test checks it against Python.</p>
+  </div>
+  <div class="bench"><h4>Worked examples (from the rule workbench data)</h4><div id="formsTable"></div></div>
+</section>
+
+<!-- ══════════════ 21 TABULAR ══════════════ -->
+<section class="ch" id="tabular">
+  <div class="eyebrow">Chapter 21 · An ontology that ships with the code set</div>
+  <h2>The Tabular List already knows what conflicts and what comes first</h2>
+  <div class="prose">
+    <p>The CDC publishes the ICD-10-CM Tabular List as XML, and it is public domain. It holds the hierarchy, the 7th characters, and the instructional notes of every code, which a code inherits from its category, section and chapter. <code>yappu ontology fetch</code> loads all of it in about 3 s. The billable codes it derives match the FY2027 code file exactly: 74,879 of them, checked in both directions.</p>
+    <p>Two kinds of note become Datalog facts for the codes a note can produce. <b>Excludes1</b> notes become conflicts, with the note text in the proof. <b>Code first</b> and <b>Use additional code</b> notes become ordering. Two family rules (<code>the code C is in E11.3</code>) plus these facts give the same codes as 16 hand-written rules. The Tabular also catches a conflict the hand rules missed: E10.9 with E11.3291.</p>
+  </div>
+  <div class="bench">
+    <h4>Code explorer (FY<span id="tabYear"></span>)</h4>
+    <div class="row" style="margin-bottom:8px"><label for="tabCode" class="mono">code</label><select id="tabCode"></select></div>
+    <pre id="tabShow" style="max-height:340px; overflow:auto"></pre>
+  </div>
+  <div class="bench"><h4>Coding with the Tabular attached</h4><div id="tabEx"></div></div>
+</section>
+
+<!-- ══════════════ 22 INDEX ══════════════ -->
+<section class="ch" id="index">
+  <div class="eyebrow">Chapter 22 · A lexicon from the Index</div>
+  <h2>From 45 hand-typed entries to 188,129 phrases</h2>
+  <div class="prose">
+    <p>The Alphabetic Index lists conditions the way coders look them up, for example "Disease, kidney, chronic … N18.9". The builder turns each path into the phrase a note would use ("chronic kidney disease"). It checks every code against the Tabular, expands incomplete codes into right / left / bilateral maps, and turns "see" entries into synonyms. It also turns "with" entries into combination-rule suggestions that the parser checks.</p>
+    <p>Index-only phrases match exactly, because fuzzy matching over 188k phrases turns ordinary words into rare diagnoses ("cardiac" into "acardia"). Two kinds of entry are not coded automatically: identity words, and words whose Index sense depends on a "(meaning …)" modifier.</p>
+    <p>The test notes below mention only conditions that are <i>not</i> in the curated lexicon. Every gold code was checked against its Tabular description, not looked up in the Index. The held-out notes were written after the builder's last change and scored once.</p>
+  </div>
+  <div class="bench">
+    <h4>Look up a phrase (a <span id="ixN"></span>-entry sample of the Index lexicon)</h4>
+    <input id="ixIn" value="kidney stone" style="width:100%; font:15px var(--f-mono)" aria-label="phrase">
+    <div id="ixOut" class="mono" style="margin-top:8px; font-size:14px" aria-live="polite"></div>
+  </div>
+  <div class="bench"><h4>Code-level scores</h4><div id="ixScores"></div><details style="margin-top:8px"><summary>Held-out misses</summary><div id="ixErr" class="mono" style="font-size:13px"></div></details></div>
+</section>
+
 <!-- ══════════════ 12 RUN ══════════════ -->
 <section class="ch" id="run">
-  <div class="eyebrow">Chapter 18 · Run it yourself</div>
+  <div class="eyebrow">Chapter 23 · Run it yourself</div>
   <h2>One Colab cell, one CLI, one endpoint</h2>
   <div class="prose">
     <p><b>Colab.</b> Open <code>notebooks/yappu_fsm_colab_single_cell.ipynb</code> in Colab and run its only cell. The whole package is embedded in it: it writes the files, runs the test suite, validates a Venba, codes a note, runs constrained decoding through <code>model.generate()</code>, starts the endpoint, and runs the monochrome vision pipeline on a sample clip, showing annotated frames inline. Colab cannot reach a laptop camera; for live video run <code>yappu vision --source 0</code> on the laptop. Switch <code>CODING_SETTING</code> to <code>"inpatient"</code> at the top to apply Guideline II.H.</p>
@@ -662,7 +748,7 @@ out = model.generate(**tokenizer(f"Note: {note}\nCODES:", return_tensors="pt"),
                      logits_processor=LogitsProcessorList([proc]), max_new_tokens=40)</pre>
   </div>
   <div class="callout">What the processors guarantee: every completed output is in the allowed language. A Venba always validates, and every code comes from the linker's allowed set without repeats. They do not make a code clinically right; a certified coder reviews the output.</div>
-  <footer>Built from the yappu-fsm repository (160 tests). Every figure on this page comes from the package's code or its exported traces. ICD-10-CM codes are a demo subset; verify against the current CMS release. Characters: Kokku the crane (after the patient crane in the Nanneri verse), Mathi the moon, Ezhu the letter, Bit the model. All original.</footer>
+  <footer>Built from the yappu-fsm repository (240 tests). Every figure on this page comes from the package's code or its exported traces. ICD-10-CM codes are a demo subset; verify against the current CMS release. Characters: Kokku the crane (after the patient crane in the Nanneri verse), Mathi the moon, Ezhu the letter, Bit the model. All original.</footer>
 </section>
 </main>
 </div>
@@ -670,6 +756,7 @@ out = model.generate(**tokenizer(f"Note: {note}\nCODES:", return_tensors="pt"),
 <script>/*__PROSODY_JS__*/</script>
 <script>/*__RULES_JS__*/</script>
 <script>/*__VISION_JS__*/</script>
+<script>/*__GRAMMAR_JS__*/</script>
 <script>const DATA = /*__DATA_JSON__*/;</script>
 <script>
 "use strict";
@@ -803,6 +890,14 @@ function drawComics() {
       say: [{ x: 12, y: 30, w: 168, t: "A missed frame is not an empty room. I wait before I forget.", tx: 190, ty: 70, max: 22 }] },
     { bg: NIGHT, deco: [stars(10, 17)], cap: "3", cast: [{ who: "mathi", x: 20, y: 40, w: 90, h: 90 }],
       say: [{ x: 116, y: 40, w: 172, t: "Two seconds in the zone, then the alert, with its proof.", tx: 100, ty: 80, max: 22 }] },
+  ]);
+  comic("strip10", "Strip 10 · The repair loop", [
+    { bg: LAB, cap: "1", cast: [{ who: "bit", x: 196, y: 64, w: 92, h: 110 }],
+      say: [{ x: 12, y: 26, w: 176, t: "If patient has hypertension and CKD then assign I12.9.", tx: 200, ty: 90, max: 24 }] },
+    { bg: PAPER, cap: "2", cast: [{ who: "kokku", x: 186, y: 44, w: 100, h: 142 }],
+      say: [{ x: 12, y: 26, w: 172, t: "Not in the language: expected 'a' or 'the' at word 2. Try again.", tx: 190, ty: 70, max: 24 }] },
+    { bg: NIGHT, deco: [stars(10, 21)], cap: "3", cast: [{ who: "mathi", x: 20, y: 46, w: 90, h: 90 }],
+      say: [{ x: 116, y: 30, w: 172, t: "It parses now. Read me the paraphrase before I accept it.", tx: 100, ty: 80, max: 24 }] },
   ]);
   comic("strip6", "Strip 6 · Proof, not vibes", [
     { bg: NIGHT, deco: [stars(12, 9)], cap: "1", cast: [{ who: "mathi", x: 200, y: 30, w: 86, h: 86 }],
@@ -1102,11 +1197,13 @@ function drawRules() {
   const n = RD.notes[+$("#rNote").value];
   rCur = RJ.code(RD.clauses, n.facts[rSetting], n.findings, rDisabled);
   const chip = (c, fact, cls) => `<button type="button" class="codechip ${cls}" data-f="${fact.join("|")}">${esc(c)}</button>`;
-  $("#rCodes").innerHTML = rCur.codes.map((c) => chip(c, ["final", "patient", c], "")).join("") || '<span class="mono">(no codes)</span>';
+  const baseOf = (c) => (rCur.m.has(["final", "patient", c]) ? c : (rCur.m.query("ext").find((f) => RJ.composeSeventh(f[2], f[3]) === c) || [0, 0, c])[2]);
+  $("#rCodes").innerHTML = rCur.codes.map((c) => chip(c, ["final", "patient", baseOf(c)], "")).join("") || '<span class="mono">(no codes)</span>';
+  if (rCur.incomplete.length) $("#rCodes").innerHTML += `<span class="mono" style="color:var(--bad)">incomplete: ${rCur.incomplete.join(", ")} needs a 7th character</span>`;
   $("#rBlocked").innerHTML = rCur.blocked.length ? "blocked: " + rCur.blocked.map((c) => chip(c, ["blocked", "patient", c], "blk")).join(" ") : "";
   $("#rConf").innerHTML = rCur.conflicts.map(([a, b]) => `⚠ Excludes1 conflict ${a} / ${b}: flagged for coder review`).join("<br>");
   document.querySelectorAll("#rCodes .codechip, #rBlocked .codechip").forEach((b) => (b.onclick = () => showProof(b.dataset.f.split("|"))));
-  const first = rCur.codes[0] ? ["final", "patient", rCur.codes[0]] : rCur.blocked[0] ? ["blocked", "patient", rCur.blocked[0]] : null;
+  const first = rCur.codes[0] ? ["final", "patient", baseOf(rCur.codes[0])] : rCur.blocked[0] ? ["blocked", "patient", rCur.blocked[0]] : null;
   if (first) showProof(first); else $("#rProof").textContent = "";
   drawKeys(true);
 }
@@ -1247,6 +1344,69 @@ function drawSim() {
 }
 
 /* ───────────── wiring ───────────── */
+
+/* ───────────── 18 predictive editor ───────────── */
+const GR = AG.make(DATA.grammar);
+function drawEditor() {
+  const words = GR.wordsOf($("#edIn").value), nxt = GR.nextWords(words), done = GR.isComplete(words);
+  $("#edStatus").innerHTML = done ? '<span style="color:var(--ok)">complete rule ✓</span>' : nxt.length ? `${words.length} words · ${nxt.length} possible next words` : '<span style="color:var(--bad)">not in the coding-rule language</span>';
+  const show = nxt.slice(0, 48);
+  $("#edNext").innerHTML = show.map((w) => `<button type="button" class="codechip" style="font-size:13px; padding:3px 8px" data-w="${esc(w)}">${esc(w)}</button>`).join("") + (nxt.length > show.length ? `<span class="mono">+${nxt.length - show.length} more (type to narrow)</span>` : "");
+  document.querySelectorAll("#edNext [data-w]").forEach((b) => (b.onclick = () => {
+    const w = b.dataset.w, v = $("#edIn").value.replace(/\s+$/, "");
+    $("#edIn").value = w === "." ? v + "." : (v ? v + " " : "") + w; drawEditor(); $("#edIn").focus();
+  }));
+}
+
+/* ───────────── 19 translator scores ───────────── */
+function drawTranslator() {
+  const T = DATA.translator, names = { "gold_guidelines.jsonl": "dev", "gold_guidelines_heldout.jsonl": "held-out", "gold_guidelines_wild.jsonl": "wild", "gold_guidelines_official.jsonl": "official FY2027" };
+  const f = (x) => (x === undefined ? "–" : x.toFixed(2));
+  let rows = Object.entries(T.patterns).map(([g, r]) => `<tr><td>patterns</td><td>${names[g]}</td><td>${r.n}</td><td>${f(r.precision)}</td><td>${f(r.equivalence)}</td><td>${f(r.decision_mcc)}</td><td>${f(r.flagged)}</td><td>${f(r.auto_precision)}</td></tr>`);
+  for (const m of T.llm) for (const [k, r] of Object.entries(m.results)) {
+    const [backend, g] = k.split(":");
+    rows.push(`<tr><td>${esc(m.model)} · ${backend}${m.samples > 1 ? " ×" + m.samples : ""}</td><td>${names[g] || g}</td><td>${r.n}</td><td>${f(r.precision)}</td><td>${f(r.equivalence)}</td><td>${f(r.decision_mcc)}</td><td>${f(r.flagged)}</td><td>${f(r.auto_precision)}</td></tr>`);
+  }
+  $("#trScores").innerHTML = `<table class="t"><tr><th>translator</th><th>set</th><th>n</th><th>precision</th><th>equivalence</th><th>decision MCC</th><th>flagged</th><th>auto precision</th></tr>${rows.join("")}</table>`;
+  $("#trNote").textContent = T.llm.length ? "Local models ran on CPU through llama.cpp's OpenAI-compatible server (4-bit GGUF), one sample, up to 3 repair attempts." : "No language-model results are committed yet; run tools/eval_llm.py or yappu ace eval --backend chat.";
+  const bw = T.patterns["gold_guidelines_official.jsonl"].by_why || {}, labels = { rule: "expressible as a rule", needs_ontology: "needs the Tabular (codes families, notes)", needs_language: "needs sentence forms the language lacks", needs_lexicon: "needs concepts the lexicon lacks", not_a_rule: "process or documentation advice" };
+  const max = Math.max(...Object.values(bw).map((b) => b.n));
+  $("#trWhy").innerHTML = Object.entries(bw).sort((a, b) => b[1].n - a[1].n).map(([k, b]) => `<div style="display:grid; grid-template-columns:260px 1fr; gap:10px; align-items:center; margin:4px 0; font:14px var(--f-display)"><span>${labels[k] || k}</span><span><span style="display:inline-block; height:14px; width:${(100 * b.n) / max}%; background:${k === "rule" ? "var(--ok)" : k === "not_a_rule" ? "var(--muted)" : "var(--accent)"}; border-radius:4px"></span> ${b.n}${k === "rule" ? ` · patterns got ${b.equivalent} right` : ""}</span></div>`).join("");
+}
+
+/* ───────────── 20 forms ───────────── */
+function drawForms() {
+  const pick = ["HTN and CKD", "CKD not related", "Severe sepsis", "femoral neck fracture, initial", "routine healing", "Pt with T2DM and CKD"];
+  const notes = RD.notes.filter((n) => pick.some((p) => n.note.toLowerCase().includes(p.toLowerCase())));
+  $("#formsTable").innerHTML = `<table class="t"><tr><th>note</th><th>final codes (outpatient)</th></tr>${notes.map((n) => { const e = n.expected.outpatient; return `<tr><td>${esc(n.note)}</td><td class="mono">${esc(e.codes.join(", ") || "(none)")}${e.incomplete ? ` <span style="color:var(--bad)">· incomplete ${esc(e.incomplete.join(", "))}</span>` : ""}</td></tr>`; }).join("")}</table>`;
+}
+
+/* ───────────── 21 tabular ───────────── */
+function drawTabular() {
+  const O = DATA.ontology; $("#tabYear").textContent = O.year;
+  Object.keys(O.show).forEach((c) => $("#tabCode").appendChild(el("option", { value: c }, c)));
+  const show = () => ($("#tabShow").textContent = O.show[$("#tabCode").value]);
+  $("#tabCode").onchange = show; show();
+  $("#tabEx").innerHTML = O.examples.map((e) => `<div style="margin-bottom:14px"><b style="font:700 15px var(--f-display)">${esc(e.note)}</b><div class="row" style="margin:6px 0">${e.codes.map((c) => `<span class="codechip">${esc(c)}</span>`).join("")}</div>${e.conflicts.length ? `<div style="color:var(--bad); font:14px var(--f-display)">⚠ Excludes1: ${e.conflicts.map((p) => p.join(" / ")).join(", ")}</div>` : ""}<details><summary>report with proofs</summary><pre>${esc(e.report)}</pre></details></div>`).join("");
+}
+
+/* ───────────── 22 index ───────────── */
+function drawIndex() {
+  const X = DATA.index;
+  if (!X) { $("#ixScores").textContent = "Index data not exported (run yappu ontology fetch before tools/export_tutorial_data.py)."; return; }
+  const keys = Object.keys(X.sample); $("#ixN").textContent = keys.length.toLocaleString();
+  const fmt = (m) => Object.entries(m).map(([k, v]) => `${k.replace("PRESENT_", "").replace("_UNSPECIFIED", "").toLowerCase()}: ${Array.isArray(v) ? v.join("+") : v}`).join(" · ");
+  const look = () => {
+    const q = $("#ixIn").value.trim().toLowerCase();
+    const exact = X.sample[q], near = keys.filter((k) => k !== q && q.length > 2 && k.includes(q)).slice(0, 12);
+    $("#ixOut").innerHTML = (exact ? `<div><b>${esc(q)}</b> → ${esc(fmt(exact))}</div>` : `<div>${q ? "no exact entry in the sample" : ""}</div>`) + near.map((k) => `<div>${esc(k)} → ${esc(fmt(X.sample[k]))}</div>`).join("");
+  };
+  $("#ixIn").oninput = look; look();
+  const f = (x) => x.toFixed(2), names = { "gold_codes_index.jsonl": "dev (40 notes)", "gold_codes_index_heldout.jsonl": "held-out (25 notes)" };
+  $("#ixScores").innerHTML = `<table class="t"><tr><th>set</th><th>lexicon</th><th>precision</th><th>recall</th><th>F1</th><th>MCC</th></tr>${Object.entries(X.scores).map(([g, r]) => ["curated", "index"].map((k) => `<tr><td>${names[g]}</td><td>${k === "index" ? "curated + Index" : "curated only"}</td><td>${f(r[k].precision)}</td><td>${f(r[k].recall)}</td><td>${f(r[k].f1)}</td><td>${f(r[k].mcc)}</td></tr>`).join("")).join("")}</table><p class="mono" style="font-size:13px">${X.n_entries.toLocaleString()} Index phrases · ${X.n_combinations} "with" combinations</p>`;
+  $("#ixErr").innerHTML = X.scores["gold_codes_index_heldout.jsonl"].errors.map((e) => `${esc(e.note)} — missed ${esc(e.missed.join(", ") || "–")}, extra ${esc(e.extra.join(", ") || "–")}`).join("<br>");
+}
+
 function init() {
   drawComics();
   examples("#beatEx", ["கா", "கல்", "கூடினால்", "கொக்கு"], "#beatIn", drawBeats); $("#beatIn").oninput = drawBeats; drawBeats();
@@ -1281,6 +1441,9 @@ function init() {
   drawVision(); drawLifecycle(); drawGantt(); drawVisionRules(); drawSim();
   $("#kAuto").onclick = kAuto; $("#kReset").onclick = () => drawKeys(true);
   drawCM(); drawMcc();
+  $("#edIn").oninput = drawEditor; $("#edClear").onclick = () => { $("#edIn").value = ""; drawEditor(); };
+  $("#edUndo").onclick = () => { const w = GR.wordsOf($("#edIn").value); w.pop(); $("#edIn").value = w.join(" ").replace(" .", "."); drawEditor(); };
+  drawEditor(); drawTranslator(); drawForms(); drawTabular(); drawIndex();
   document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText($("#" + b.dataset.copy).textContent); b.textContent = "Copied"; } catch { b.textContent = "Select and copy"; } setTimeout(() => (b.textContent = "Copy"), 1600); }));
   const links = [...document.querySelectorAll("#toc a")];
   const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) links.forEach((a) => a.classList.toggle("on", a.getAttribute("href") === "#" + e.target.id)); }), { rootMargin: "-40% 0px -55% 0px" });

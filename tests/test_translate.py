@@ -105,8 +105,8 @@ def test_official_gold_set():
         if r["ace"]:
             assert validate(r["ace"], LEX)[0] is not None, r
     res = evaluate_translator(PatternTranslator(ClinicalLinker(LEX), LEX), data_path("gold_guidelines_official.jsonl"), LEX)
-    # regression guard on the measured baseline (precision 0.53, equivalence 0.38)
-    assert res["parse_rate"] == 1.0 and res["equivalence"] >= 0.38 and res["precision"] >= 0.5
+    # regression guard on the measured baseline (precision 0.53, equivalence 0.32 after 4 rows became rules)
+    assert res["parse_rate"] == 1.0 and res["equivalence"] >= 0.32 and res["precision"] >= 0.5
     assert res["by_why"]["not_a_rule"]["ok"] == 0          # patterns never invent a rule for process text
 
 

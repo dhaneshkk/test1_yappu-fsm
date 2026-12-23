@@ -1,5 +1,5 @@
 {
- "_comment": "ICD-10-CM (US) demo lexicon, FY2025+ code set. Codes were checked against the CM Tabular List structure, but verify against the current official release before production use. E11.* codes presume documented type 2 diabetes. Format: {entity: {ASSERTION_LATERALITY: code | [codes]}}; UNSPECIFIED is the fallback laterality.",
+ "_comment": "ICD-10-CM (US) demo lexicon, FY2025+ code set. Codes were checked against the CM Tabular List structure, but verify against the current official release before production use. E11.* codes presume documented type 2 diabetes. Format: {entity: {ASSERTION_LATERALITY: code | [codes]}}; UNSPECIFIED is the fallback laterality. SEVENTH_* entries take a 7th character (A/D/S) from the encounter type via the SEV_* rules.",
  "asthma": {
   "PRESENT_UNSPECIFIED": "J45.909"
  },
@@ -49,6 +49,11 @@
  },
  "end stage renal disease": {
   "PRESENT_UNSPECIFIED": "N18.6"
+ },
+ "femoral neck fracture": {
+  "SEVENTH_RIGHT": "S72.001",
+  "SEVENTH_LEFT": "S72.002",
+  "SEVENTH_UNSPECIFIED": "S72.009"
  },
  "fever": {
   "PRESENT_UNSPECIFIED": "R50.9"
