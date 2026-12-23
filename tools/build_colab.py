@@ -115,7 +115,8 @@ for _s in ["Hypertension with CKD: use I12.9 instead of I10.", "Do not code feve
 for _f in ("gold_guidelines.jsonl", "gold_guidelines_heldout.jsonl", "gold_guidelines_wild.jsonl"):
     _r = evaluate_translator(_tr, data_path(_f), LEX)
     print(f"  {_f:32s} parse={_r['parse_rate']:.2f} precision={_r['precision']:.2f} "
-          f"equivalence={_r['equivalence']:.2f} decision MCC={_r['decision_mcc']:.2f}")
+          f"equivalence={_r['equivalence']:.2f} decision MCC={_r['decision_mcc']:.2f} "
+          f"flagged={_r['flagged']:.2f} auto precision={_r['auto_precision']:.2f}")
 
 # 4 ── constrained decoding through model.generate() ──────────────────────────
 banner("4 · Constrained decoding (random tiny GPT-2: validity comes from the processor)")

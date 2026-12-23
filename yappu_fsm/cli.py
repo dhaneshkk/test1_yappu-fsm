@@ -143,13 +143,19 @@ def cmd_ace(a):
         print("complete rule" if g.is_complete(words) else "next: " + "  ".join(nxt[: a.limit]) +
               (f"  ... (+{len(nxt) - a.limit})" if len(nxt) > a.limit else ""))
         return 0
-    tr = make_translator(lex, a.backend, a.base_url, a.model, a.api_key or "unused", rules_text, a.attempts)
+    tr = make_translator(lex, a.backend, a.base_url, a.model, a.api_key or "unused", rules_text, a.attempts,
+                         samples=a.samples, sample_temperature=a.temperature, min_agreement=a.min_agreement)
     if a.action == "eval":
         for gold in a.gold or [data_path("gold_guidelines.jsonl"), data_path("gold_guidelines_heldout.jsonl"),
                                data_path("gold_guidelines_wild.jsonl")]:
             r = evaluate_translator(tr, gold, lex)
-            print(f"{gold.split('/')[-1]:34s} n={r['n']:3d}  parse={r['parse_rate']:.3f}  precision={r['precision']:.3f}"
-                  f"  equivalence={r['equivalence']:.3f}  decision MCC={r['decision_mcc']:.3f}")
+            print(f"{gold.split('/')[-1]:32s} n={r['n']:3d}  parse={r['parse_rate']:.2f}  precision={r['precision']:.2f}"
+                  f"  equivalence={r['equivalence']:.2f}  decision MCC={r['decision_mcc']:.2f}"
+                  f"  flagged={r['flagged']:.2f}  auto precision={r['auto_precision']:.2f}  flag MCC={r['flag_mcc']:.2f}")
+            if a.verbose:
+                for d in r["details"]:
+                    if d["flags"] or (d["status"] == "ok" and not d["equivalent"]):
+                        print(f"   {'ok ' if d['equivalent'] else 'BAD'} {d['english'][:70]}  {'; '.join(d['flags'])}")
         return 0
     text = a.text if a.text is not None else sys.stdin.read()
     if a.file:
@@ -234,6 +240,11 @@ def main(argv=None):
     s.add_argument("--model")
     s.add_argument("--api-key")
     s.add_argument("--attempts", type=int, default=3, help="repair attempts per guideline")
+    s.add_argument("--samples", type=int, default=1, help="chat: independent runs that vote (e.g. 5)")
+    s.add_argument("--temperature", type=float, default=0.7, help="chat: sampling temperature when voting")
+    s.add_argument("--min-agreement", type=float, default=0.75,
+                   help="chat: rules with less agreement are flagged for review")
+    s.add_argument("-v", "--verbose", action="store_true", help="eval: list flagged and wrong rules")
     s.add_argument("--out", help="review each rule and append the accepted ones to this .ace file")
     s.add_argument("--yes", action="store_true", help="accept every valid rule without asking")
     s.add_argument("--prefix", default="G", help="rule id prefix for --out")

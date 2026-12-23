@@ -274,6 +274,16 @@ How it works (`yappu_fsm/rules/translate.py`):
   A property test runs random walks through the automaton and checks that every completed
   sentence parses and compiles, including stratification. Under the mask a model cannot
   decline, so use a chat backend when declining matters.
+* **Grounding check.** Every code in a valid rule must be written in the guideline or be a
+  lexicon code of a concept the linker found there, and every concept must have been found.
+  Otherwise the rule is flagged: this catches invented codes and concepts. It cannot catch a
+  wrong relation between grounded parts.
+* **Voting** (`--samples 5 --temperature 0.7`). The translate-and-repair loop runs several
+  times and the answers vote. Answers are compared by their compiled Datalog, so two wordings
+  of the same rule agree, and a DECLINE also counts as a vote. On a tie, declining wins.
+  Below `--min-agreement` (default 0.75) the rule is flagged.
+* **Flags and `--yes`.** Flagged rules are shown with their reasons. `--yes` never accepts
+  them; you have to review them interactively.
 * **Output.** Accepted rules get fresh ids (`G1`, `G2`, ...) and a `# from:` comment with the
   English source. They are appended to the `.ace` file only after the whole file re-parses and
   compiles.
@@ -289,9 +299,15 @@ when the output compiles to the same Datalog clauses as the gold rule.
 
 The held-out set was written after the patterns, by the same author, so it overstates coverage.
 The wild set is the honest number: the patterns rarely produce a wrong rule, but they miss most
-free phrasing. That gap is what the chat backend is for. The tests use a fake chat model to
-check the repair loop and the chain. No real LLM has been scored on these sets yet; run
-`yappu ace eval --backend chat --base-url ... --model ...` to measure one.
+free phrasing. That gap is what the chat backend is for. The tests use fake chat models to check the
+repair loop, the chain, grounding (a model that invents a code) and voting (a model that is
+consistent on easy guidelines and inconsistent on hard ones). With that noisy fake on the wild
+set, one sample gives precision 0.78 and nothing useful from the flags (flag MCC −0.19: the only
+flag was a false alarm on "type 2 diabetic"). Three samples flag the inconsistent rules, and the
+unflagged rules `--yes` would keep reach precision 1.00 (flag MCC 0.60). These numbers show the
+mechanism works; they are not a measure of any real model. No real LLM has been scored on these sets yet; run
+`yappu ace eval -v --backend chat --samples 5 --base-url ... --model ...` to measure one; watch
+`auto precision` and `flag MCC`.
 
 ### ASP backend (clingo)
 
