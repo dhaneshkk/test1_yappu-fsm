@@ -355,26 +355,52 @@ through the same chain `--backend auto` uses.
 | translator | set | n | parse | precision | equivalence | decision MCC | flagged | auto precision |
 |---|---|---|---|---|---|---|---|---|
 | patterns | official | 108 | 1.00 | 0.53 | 0.32 | 0.48 | 0.00 | 0.53 |
-| qwen2.5-1.5b · model only | official | 108 | 1.00 | 0.17 | 0.04 | 0.15 | 0.17 | 0.20 |
-| qwen2.5-1.5b · patterns, then model | official | 108 | 1.00 | 0.47 | 0.32 | 0.43 | 0.06 | 0.50 |
-| qwen2.5-3b · model only | official | 108 | 1.00 | 0.17 | 0.04 | 0.35 | 0.00 | 0.17 |
-| qwen2.5-3b · patterns, then model | official | 108 | 1.00 | 0.44 | 0.32 | 0.52 | 0.00 | 0.44 |
+| Qwen2.5-1.5B Q4 · repair v1 · model only | official | 108 | 1.00 | 0.17 | 0.04 | 0.15 | 0.17 | 0.20 |
+| Qwen2.5-1.5B Q4 · repair v1 · patterns, then model | official | 108 | 1.00 | 0.47 | 0.32 | 0.43 | 0.06 | 0.50 |
+| Qwen2.5-3B Q4 · repair v1 · model only | official | 108 | 1.00 | 0.17 | 0.04 | 0.35 | 0.00 | 0.17 |
+| Qwen2.5-3B Q4 · repair v1 · patterns, then model | official | 108 | 1.00 | 0.44 | 0.32 | 0.52 | 0.00 | 0.44 |
+| Qwen2.5-3B Q4 · repair v2 · model only | official | 108 | 0.68 | 0.08 | 0.04 | 0.40 | 0.23 | 0.10 |
+| Qwen2.5-3B Q4 · repair v2 · patterns, then model | official | 108 | 0.81 | 0.36 | 0.32 | 0.54 | 0.09 | 0.40 |
+| Qwen2.5-7B Q3_K_M · repair v2 · model only | official | 108 | 0.31 | 0.22 | 0.24 | 0.44 | 0.44 | 0.33 |
+| Qwen2.5-7B Q3_K_M · repair v2 · patterns, then model | official | 108 | 0.36 | 0.29 | 0.36 | 0.53 | 0.32 | 0.38 |
 | patterns | wild | 12 | 1.00 | 0.75 | 0.33 | 0.41 | 0.25 | 1.00 |
-| qwen2.5-1.5b · model only | wild | 12 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
-| qwen2.5-1.5b · patterns, then model | wild | 12 | 1.00 | 0.75 | 0.33 | 0.41 | 0.25 | 1.00 |
-| qwen2.5-3b · model only | wild | 12 | 1.00 | 0.00 | 0.00 | 0.26 | 0.50 | 0.00 |
-| qwen2.5-3b · patterns, then model | wild | 12 | 1.00 | 0.75 | 0.33 | 0.41 | 0.25 | 1.00 |
+| Qwen2.5-1.5B Q4 · repair v1 · model only | wild | 12 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| Qwen2.5-1.5B Q4 · repair v1 · patterns, then model | wild | 12 | 1.00 | 0.75 | 0.33 | 0.41 | 0.25 | 1.00 |
+| Qwen2.5-3B Q4 · repair v1 · model only | wild | 12 | 1.00 | 0.00 | 0.00 | 0.26 | 0.50 | 0.00 |
+| Qwen2.5-3B Q4 · repair v1 · patterns, then model | wild | 12 | 1.00 | 0.75 | 0.33 | 0.41 | 0.25 | 1.00 |
+| Qwen2.5-3B Q4 · repair v2 · model only | wild | 12 | 0.83 | 0.00 | 0.00 | 0.49 | 0.40 | 0.00 |
+| Qwen2.5-3B Q4 · repair v2 · patterns, then model | wild | 12 | 0.86 | 0.50 | 0.33 | 0.58 | 0.17 | 0.60 |
+| Qwen2.5-7B Q3_K_M · repair v2 · model only | wild | 12 | 0.60 | 0.33 | 0.22 | 0.58 | 0.17 | 0.40 |
+| Qwen2.5-7B Q3_K_M · repair v2 · patterns, then model | wild | 12 | 0.80 | 0.50 | 0.44 | 0.82 | 0.12 | 0.57 |
 
-Both models give up on 102 of the 108 official rows, declining after failed repairs, and
-only 1 of the 6 rules each one writes is correct. The 3B model declines more accurately: its
-decision MCC is 0.35 against 0.15, and it never writes a rule for process advice. But its wrong
-rules invert logic ("do not assign R65.20 unless severe sepsis" became "if severe sepsis, block
-R65.20") or misuse forms (a 7th character on I25.2). Grounding cannot flag those, because every
-part is grounded. With the patterns in front, neither model adds a correct rule, and their wrong
-rules lower precision from 0.53 to 0.47 (1.5B) and 0.44 (3B). Small models are not enough for this task: the
-recommended setup is a larger model behind `--base-url` with `--samples 5` and human review. The
-numbers here only show what the loop does with a weak model: it declines rather than inventing
-rules, and grounding flags some of its wrong rules.
+**Repair v1 vs v2.** In v1 the repair message ended "...or answer DECLINE". After one parser
+error the small models took that exit: they declined 102 of the 108 official rows. In v2 the
+message lists the words the grammar allows at the failing position (the predictive editor's
+suggestions, with the guideline's own codes first) and no longer offers DECLINE. Nothing in it
+uses gold answers.
+
+**Model size matters most.** Under the same v2 loop, the 3B gets 1 of the 25 expressible
+official rows right and the 7B gets 6 (equivalence 0.04 against 0.24). Patterns first, then the
+7B, gets 9 of 25 (0.36). That is the first setup that beats the patterns alone (8). On the wild
+set it reaches equivalence 0.44 and decision MCC 0.82, against 0.33 and 0.41 for the patterns.
+But precision falls from 0.53 to 0.29, because the model also writes many wrong rules. They add
+conditions ("O80 first-listed" only for inpatients), invert logic ("U07.1 only for confirmed"
+became "U07.1 blocks U07.1"), or attach unrelated concepts. Flags mark 44% of the 7B's valid
+rules and do point at the wrong ones (flag MCC 0.30), but 9 wrong rules still pass unflagged.
+Equivalence is strict: "if the patient has COVID then U09.9 is not assigned" counts as wrong,
+because the gold rule conditions on the code U07.1.
+
+Hardware notes. 2 CPU cores, 8 GB. Qwen2.5-7B Q4_K_M loaded (4.9 GB), but it was killed on the
+first requests once compute buffers were added, so the 7B ran as Q3_K_M (4.0 GB → 5.1 GB). It
+took about 70–100 s per guideline: 91 min for the 108 official rows. The v2 prompt still wrote
+optional words as "[not]", and the 7B sometimes copied the brackets. The summary now spells out
+both forms. The runs above predate that fix.
+
+What this means in practice: even with a 7B model, translated rules need a person to review
+them. Use the patterns for common phrasings, and a larger model with `--samples 5` for the rest.
+Voting on several samples is the one check that might catch inverted logic; it has not been
+measured on a real model yet. These CPU runs used one sample, because five would take about
+7.5 hours for the 7B.
 
 ### More sentence forms: first-listed, 7th characters, relatedness
 

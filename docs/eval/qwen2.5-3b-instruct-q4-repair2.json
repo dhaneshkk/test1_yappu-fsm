@@ -1,0 +1,159 @@
+{
+ "model": "Qwen2.5-3B Q4 \u00b7 repair v2",
+ "samples": 1,
+ "runtime": "llama.cpp server (llama-cpp-python), Q4_K_M GGUF, 2 CPU threads, temperature 0",
+ "results": {
+  "chat:gold_guidelines_official.jsonl": {
+   "n": 108,
+   "by_why": {
+    "needs_language": {
+     "n": 24,
+     "ok": 1,
+     "equivalent": 0
+    },
+    "needs_ontology": {
+     "n": 27,
+     "ok": 0,
+     "equivalent": 0
+    },
+    "not_a_rule": {
+     "n": 20,
+     "ok": 2,
+     "equivalent": 0
+    },
+    "rule": {
+     "n": 25,
+     "ok": 9,
+     "equivalent": 1
+    },
+    "needs_lexicon": {
+     "n": 12,
+     "ok": 1,
+     "equivalent": 0
+    }
+   },
+   "parse_rate": 0.6842,
+   "precision": 0.0769,
+   "equivalence": 0.04,
+   "decision_mcc": 0.4042,
+   "correct_mcc": 0.1761,
+   "flagged": 0.2308,
+   "auto_precision": 0.1,
+   "flag_mcc": 0.1581,
+   "seconds": 1785.9
+  },
+  "auto:gold_guidelines_official.jsonl": {
+   "n": 108,
+   "by_why": {
+    "needs_language": {
+     "n": 24,
+     "ok": 1,
+     "equivalent": 0
+    },
+    "needs_ontology": {
+     "n": 27,
+     "ok": 3,
+     "equivalent": 0
+    },
+    "not_a_rule": {
+     "n": 20,
+     "ok": 2,
+     "equivalent": 0
+    },
+    "rule": {
+     "n": 25,
+     "ok": 15,
+     "equivalent": 8
+    },
+    "needs_lexicon": {
+     "n": 12,
+     "ok": 1,
+     "equivalent": 0
+    }
+   },
+   "parse_rate": 0.8148,
+   "precision": 0.3636,
+   "equivalence": 0.32,
+   "decision_mcc": 0.54,
+   "correct_mcc": 0.5154,
+   "flagged": 0.0909,
+   "auto_precision": 0.4,
+   "flag_mcc": 0.239
+  },
+  "chat:gold_guidelines_wild.jsonl": {
+   "n": 12,
+   "by_why": {},
+   "parse_rate": 0.8333,
+   "precision": 0.0,
+   "equivalence": 0.0,
+   "decision_mcc": 0.488,
+   "correct_mcc": 0.0,
+   "flagged": 0.4,
+   "auto_precision": 0.0,
+   "flag_mcc": 0.0,
+   "seconds": 376.7
+  },
+  "auto:gold_guidelines_wild.jsonl": {
+   "n": 12,
+   "by_why": {},
+   "parse_rate": 0.8571,
+   "precision": 0.5,
+   "equivalence": 0.3333,
+   "decision_mcc": 0.5774,
+   "correct_mcc": 0.3333,
+   "flagged": 0.1667,
+   "auto_precision": 0.6,
+   "flag_mcc": 0.4472
+  }
+ },
+ "traces": [
+  {
+   "english": "If AIDS or HIV disease is documented, assign B20.",
+   "errors": [
+    "not in the coding-rule language: expected a concept word such as type-2-diabetes at word 6, found 'HIV-disease'"
+   ],
+   "final": null,
+   "status": "declined"
+  },
+  {
+   "english": "Never use Z21 for a patient with HIV disease coded B20.",
+   "errors": [
+    "not in the coding-rule language: expected 'assigned' at word 19, found 'used'"
+   ],
+   "final": "If the patient has a hiv-disease and the code B20 is assigned then the code Z21 is not first-listed.",
+   "status": "ok"
+  },
+  {
+   "english": "For sepsis with an unspecified organism, assign A41.9.",
+   "errors": [
+    "not in the coding-rule language: expected a concept word such as type-2-diabetes at word 3, found 'CONCEPT'"
+   ],
+   "final": null,
+   "status": "declined"
+  },
+  {
+   "english": "Assign U07.1 only for confirmed COVID-19.",
+   "errors": [
+    "not in the coding-rule language: expected a concept word such as type-2-diabetes at word 3, found 'CONCEPT'"
+   ],
+   "final": null,
+   "status": "declined"
+  },
+  {
+   "english": "A history of colon cancer is coded Z85.038.",
+   "errors": [
+    "not in the coding-rule language: expected a concept word such as type-2-diabetes at word 6, found 'history'"
+   ],
+   "final": null,
+   "status": "declined"
+  },
+  {
+   "english": "Hypertension with heart failure goes to I11.0, with I50.9 added for the heart failure.",
+   "errors": [
+    "not in the coding-rule language: expected 'assigned' at word 24, found 'added'"
+   ],
+   "final": "If the patient has a hypertension and the patient has a heart-failure then the code I11.0 is assigned and the code I50.9 is not first-listed.",
+   "status": "ok"
+  }
+ ]
+}

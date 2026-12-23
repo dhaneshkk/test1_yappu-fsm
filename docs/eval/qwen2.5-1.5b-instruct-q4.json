@@ -1,5 +1,5 @@
 {
- "model": "qwen2.5-1.5b",
+ "model": "Qwen2.5-1.5B Q4 \u00b7 repair v1",
  "samples": 1,
  "runtime": "llama.cpp server (llama-cpp-python), Q4_K_M GGUF, 2 CPU threads, temperature 0",
  "results": {

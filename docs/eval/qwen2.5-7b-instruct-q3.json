@@ -1,0 +1,166 @@
+{
+ "model": "Qwen2.5-7B Q3_K_M \u00b7 repair v2",
+ "samples": 1,
+ "runtime": "llama.cpp server (llama-cpp-python), Q3_K_M (Q4_K_M did not fit in 8 GB with its compute buffers) GGUF, 2 CPU threads, temperature 0",
+ "results": {
+  "chat:gold_guidelines_official.jsonl": {
+   "n": 108,
+   "by_why": {
+    "needs_language": {
+     "n": 24,
+     "ok": 2,
+     "equivalent": 0
+    },
+    "needs_ontology": {
+     "n": 27,
+     "ok": 3,
+     "equivalent": 0
+    },
+    "not_a_rule": {
+     "n": 20,
+     "ok": 0,
+     "equivalent": 0
+    },
+    "rule": {
+     "n": 25,
+     "ok": 15,
+     "equivalent": 6
+    },
+    "needs_lexicon": {
+     "n": 12,
+     "ok": 7,
+     "equivalent": 0
+    }
+   },
+   "parse_rate": 0.314,
+   "precision": 0.2222,
+   "equivalence": 0.24,
+   "decision_mcc": 0.4436,
+   "correct_mcc": 0.4419,
+   "flagged": 0.4444,
+   "auto_precision": 0.3333,
+   "flag_mcc": 0.2988,
+   "seconds": 5456.5
+  },
+  "auto:gold_guidelines_official.jsonl": {
+   "n": 108,
+   "by_why": {
+    "needs_language": {
+     "n": 24,
+     "ok": 2,
+     "equivalent": 0
+    },
+    "needs_ontology": {
+     "n": 27,
+     "ok": 4,
+     "equivalent": 0
+    },
+    "not_a_rule": {
+     "n": 20,
+     "ok": 0,
+     "equivalent": 0
+    },
+    "rule": {
+     "n": 25,
+     "ok": 18,
+     "equivalent": 9
+    },
+    "needs_lexicon": {
+     "n": 12,
+     "ok": 7,
+     "equivalent": 0
+    }
+   },
+   "parse_rate": 0.3605,
+   "precision": 0.2903,
+   "equivalence": 0.36,
+   "decision_mcc": 0.5253,
+   "correct_mcc": 0.5494,
+   "flagged": 0.3226,
+   "auto_precision": 0.381,
+   "flag_mcc": 0.2893
+  },
+  "chat:gold_guidelines_wild.jsonl": {
+   "n": 12,
+   "by_why": {},
+   "parse_rate": 0.6,
+   "precision": 0.3333,
+   "equivalence": 0.2222,
+   "decision_mcc": 0.5774,
+   "correct_mcc": 0.2582,
+   "flagged": 0.1667,
+   "auto_precision": 0.4,
+   "flag_mcc": 0.3162,
+   "seconds": 529.9
+  },
+  "auto:gold_guidelines_wild.jsonl": {
+   "n": 12,
+   "by_why": {},
+   "parse_rate": 0.8,
+   "precision": 0.5,
+   "equivalence": 0.4444,
+   "decision_mcc": 0.8165,
+   "correct_mcc": 0.4082,
+   "flagged": 0.125,
+   "auto_precision": 0.5714,
+   "flag_mcc": 0.378
+  }
+ },
+ "traces": [
+  {
+   "english": "For sepsis with an unspecified organism, assign A41.9.",
+   "errors": [
+    "not in the coding-rule language: expected a concept word such as type-2-diabetes at word 14, found 'uncertain'",
+    "not in the coding-rule language: expected a concept word such as type-2-diabetes at word 14, found 'uncertain'",
+    "not in the coding-rule language: expected a concept word such as type-2-diabetes at word 14, found 'uncertain'"
+   ],
+   "final": "If the patient has a sepsis and the patient does not have an uncertain organism then the code A41.9 is assigned.",
+   "status": "invalid"
+  },
+  {
+   "english": "Do not assign R65.20 unless severe sepsis is documented.",
+   "errors": [
+    "not in the coding-rule language: expected 'code' at word 9, found 'concept'"
+   ],
+   "final": null,
+   "status": "declined"
+  },
+  {
+   "english": "A code from R65.2 can never be the principal diagnosis.",
+   "errors": [
+    "not in the coding-rule language: expected 'the' at word 8, found 'it'",
+    "not in the coding-rule language: expected 'the' at word 8, found 'it'",
+    "not in the coding-rule language: expected 'the' at word 8, found 'it'"
+   ],
+   "final": "If the code R65.2 is assigned then it is not first-listed.",
+   "status": "invalid"
+  },
+  {
+   "english": "Assign U07.1 only for confirmed COVID-19.",
+   "errors": [
+    "not in the coding-rule language: expected 'code' at word 9, found 'CONCEPT'",
+    "not in the coding-rule language: expected 'code' at word 9, found 'CONCEPT'"
+   ],
+   "final": "If the code U07.1 is assigned then the code U07.1 is not assigned.",
+   "status": "ok"
+  },
+  {
+   "english": "Hypertension with heart failure goes to I11.0, with I50.9 added for the heart failure.",
+   "errors": [
+    "not in the coding-rule language: expected 'a', 'an', 'the' or a variable at word 5, found 'hypertension'"
+   ],
+   "final": null,
+   "status": "declined"
+  },
+  {
+   "english": "Hypertension with CKD goes to I12.9, with N18.9 for the stage.",
+   "errors": [
+    "not in the coding-rule language: expected 'a', 'an', 'the' or a variable at word 5, found 'hypertension'",
+    "not in the coding-rule language: expected 'a', 'an', 'the' or a variable at word 5, found 'hypertension'",
+    "not in the coding-rule language: expected 'a', 'an', 'the' or a variable at word 5, found 'hypertension'"
+   ],
+   "final": "If the patient has hypertension and the patient has chronic-kidney-disease then the code I12.9 is assigned and the code N18.9 is assigned.",
+   "status": "invalid"
+  }
+ ]
+}
