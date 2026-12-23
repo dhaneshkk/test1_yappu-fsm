@@ -343,9 +343,74 @@ consistent on easy guidelines and inconsistent on hard ones). With that noisy fa
 set, one sample gives precision 0.78 and nothing useful from the flags (flag MCC −0.19: the only
 flag was a false alarm on "type 2 diabetic"). Three samples flag the inconsistent rules, and the
 unflagged rules `--yes` would keep reach precision 1.00 (flag MCC 0.60). These numbers show the
-mechanism works; they are not a measure of any real model. No real LLM has been scored on these sets yet; run
-`yappu ace eval -v --backend chat --samples 5 --base-url ... --model ...` to measure one; watch
-`auto precision` and `flag MCC`.
+mechanism works; they are not a measure of any real model. Real models are scored below.
+
+**Small local models (CPU).** Qwen2.5-Instruct in 4-bit GGUF, served by llama.cpp's
+OpenAI-compatible server (`pip install "llama-cpp-python[server]"`,
+`python -m llama_cpp.server --model ...gguf`), at temperature 0, with 1 sample and up to 3 repair
+attempts. The scores come from `tools/llm_results.py` and are committed in `docs/eval/`. "auto"
+means patterns first, then the model. It is computed by replaying the model's saved answers
+through the same chain `--backend auto` uses.
+
+| translator | set | n | parse | precision | equivalence | decision MCC | flagged | auto precision |
+|---|---|---|---|---|---|---|---|---|
+| patterns | official | 108 | 1.00 | 0.53 | 0.32 | 0.48 | 0.00 | 0.53 |
+| qwen2.5-1.5b · model only | official | 108 | 1.00 | 0.17 | 0.04 | 0.15 | 0.17 | 0.20 |
+| qwen2.5-1.5b · patterns, then model | official | 108 | 1.00 | 0.47 | 0.32 | 0.43 | 0.06 | 0.50 |
+| qwen2.5-3b · model only | official | 108 | 1.00 | 0.17 | 0.04 | 0.35 | 0.00 | 0.17 |
+| qwen2.5-3b · patterns, then model | official | 108 | 1.00 | 0.44 | 0.32 | 0.52 | 0.00 | 0.44 |
+| patterns | wild | 12 | 1.00 | 0.75 | 0.33 | 0.41 | 0.25 | 1.00 |
+| qwen2.5-1.5b · model only | wild | 12 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| qwen2.5-1.5b · patterns, then model | wild | 12 | 1.00 | 0.75 | 0.33 | 0.41 | 0.25 | 1.00 |
+| qwen2.5-3b · model only | wild | 12 | 1.00 | 0.00 | 0.00 | 0.26 | 0.50 | 0.00 |
+| qwen2.5-3b · patterns, then model | wild | 12 | 1.00 | 0.75 | 0.33 | 0.41 | 0.25 | 1.00 |
+
+Both models give up on 102 of the 108 official rows, declining after failed repairs, and
+only 1 of the 6 rules each one writes is correct. The 3B model declines more accurately: its
+decision MCC is 0.35 against 0.15, and it never writes a rule for process advice. But its wrong
+rules invert logic ("do not assign R65.20 unless severe sepsis" became "if severe sepsis, block
+R65.20") or misuse forms (a 7th character on I25.2). Grounding cannot flag those, because every
+part is grounded. With the patterns in front, neither model adds a correct rule, and their wrong
+rules lower precision from 0.53 to 0.47 (1.5B) and 0.44 (3B). Small models are not enough for this task: the
+recommended setup is a larger model behind `--base-url` with `--samples 5` and human review. The
+numbers here only show what the loop does with a weak model: it declines rather than inventing
+rules, and grounding flags some of its wrong rules.
+
+### More sentence forms: first-listed, 7th characters, relatedness
+
+Three forms cover the most common reasons the official-guidelines rows could not be written:
+
+```text
+If a code C is assigned and the code C is in R65.2 then the code C is not first-listed.        (I.C.1.d.3)
+If the code O80 is assigned then the code O80 is first-listed.                                  (I.C.15.n.1)
+If the encounter is an initial-encounter and a code C is assigned and the code C needs a 7th character
+   then the 7th character A is added to the code C.                                             (I.A.2)
+If the patient has a hypertension and the patient has a chronic-kidney-disease and the chronic-kidney-disease
+   is not documented as unrelated to the hypertension then the code I12.9 is assigned ...      (I.A.15, I.C.9.a.2)
+If the patient has a anemia and the anemia is due to the chronic-kidney-disease then the code D63.1 is assigned.
+```
+
+* **First-listed.** `first/2` moves a code to the front. `not_first/2` moves it behind the
+  first code that may be first-listed.
+* **7th characters.** The linker reads the encounter type (initial encounter or active
+  treatment, subsequent encounter or routine healing, sequela or late effect) as a fact
+  `encounter/2`. Lexicon entries with `SEVENTH_*` keys give `needs7/2`. A rule adds the
+  character, and the coder composes the code with placeholder X (`T28.40` + D → `T28.40XD`).
+  With the Tabular attached, the composed code is checked. A code that still has no character
+  is reported as **INCOMPLETE**, never guessed. The bundled SEV_INITIAL, SEV_SUBSEQUENT and
+  SEV_SEQUELA rules map A, D and S.
+* **Relatedness.** The linker reads `due_to/3` and `unrelated/3` from the words between two
+  findings in one clause: "due to", "secondary to", "caused by", "from", "in the setting of",
+  "causing"; and "not related to", "unrelated to", "not due to". "not related to" and
+  "not caused by" are NegEx pseudo-triggers now, so the condition after them is not negated.
+  The bundled HTN_CKD rule now waits for "not documented as unrelated": "HTN. CKD not related
+  to hypertension." gives I10 + N18.9.
+
+On the official set, four rows became rules: R65.2 never principal, O80 principal, Z34
+first-listed, and CKD not hypertensive when documented as unrelated. The table above shows the
+labels before that change. The pattern baseline's equivalence on the official set drops from
+0.38 to 0.32, because the patterns cannot write the new forms. Time windows ("within four weeks
+of an MI") are not done; they need dates in the notes.
 
 ### ICD-10-CM Tabular List as an ontology (`yappu ontology`)
 
@@ -403,6 +468,59 @@ inclusion term "facial pain" is not a headache synonym.
 Not covered yet: Excludes2 and Code also (loaded but unused), the Alphabetic Index ("see"
 entries, default codes), and the browser tutorial's rule engine (it has no family condition or
 Tabular facts). The ASP backend does not take `--ontology`.
+
+### Lexicon from the Alphabetic Index (`--index`)
+
+`yappu ontology fetch` also builds a linker lexicon from the ICD-10-CM Alphabetic Index in the same
+CDC zip: 199,431 phrases, about 15 s. `yappu_fsm/ontology/index.py` explains the conversion:
+
+* **Phrases.** Modifiers go in front of the main term: "Disease, kidney, chronic" becomes
+  "chronic kidney disease". The builder also handles alternatives ("Infarct, infarction",
+  "atrial or auricular"), eponyms ("Hanot's cirrhosis or disease"), parentheses in titles
+  ("urinary (tract)"), the other word order, and the "X of Y" form.
+* **Codes.** Every code is checked against the Tabular List. An incomplete code ("M25.56-")
+  becomes a right / left / bilateral / unspecified map when its children are named that way.
+  A leaf that takes a 7th character is stored as `SEVENTH_UNSPECIFIED`, and the SEV_* rules add
+  A / D / S from the encounter type (see "More sentence forms" below).
+* **Synonyms, history and combinations.** "see" entries become synonyms ("smoker" takes the
+  code of "Dependence, drug, nicotine"). "History, personal/family" adds HISTORICAL_ and
+  FAMILY_HISTORY_ codes. "with" entries become combination-rule suggestions: 137 rules that pass
+  the parser, such as "diabetes with CKD → E11.22, E11.9 blocked, then N18.9", with the order
+  taken from the Tabular.
+* **Exact matching.** Index-only entries match exactly, with no phonetic or edit-distance
+  matching. Otherwise "cardiac" would match "acardia". The curated entries keep fuzzy matching
+  and win where both exist.
+* **Not coded automatically.** Words whose Index sense is only given by a "(meaning ...)"
+  modifier ("Transient (meaning homeless)") and identity words ("Transgender") are left out.
+
+```bash
+yappu ontology lookup "kidney stone" "acute cystitis"     # N20.0, N30.00
+yappu code "Gout and iron deficiency anemia. Nausea with vomiting." --index --rules --ontology
+#   final codes: M10.9, D50.9, R11.2      (R11.2 from the Index 'with' combination rule)
+```
+
+Code-level gold sets (`gold_codes_index*.jsonl`) contain notes about conditions that are **not**
+in the curated lexicon. Every gold code was written by hand and checked against the Tabular
+List description, not looked up in the Index. The held-out set was written after the last change
+to the builder and scored once. The Tabular check also caught one of my codes being out of date:
+in FY2027, plantar fasciitis (M72.2) is split by foot.
+
+| set | pipeline | precision | recall | F1 | MCC | ms/note |
+|---|---|---|---|---|---|---|
+| dev (40 notes) | curated linker | 0.00 | 0.00 | 0.00 | 0.00 | 0.9 |
+| dev | Index linker | 0.87 | 0.87 | 0.87 | 0.87 | 0.7 |
+| dev | Index linker + rules + Tabular | 0.92 | 0.90 | 0.91 | 0.91 | 18 |
+| held-out (25 notes) | curated linker | 0.67 | 0.08 | 0.14 | 0.22 | 0.7 |
+| held-out | Index linker | 0.86 | 0.76 | 0.81 | 0.80 | 0.6 |
+| held-out | Index linker + rules + Tabular | 0.86 | 0.76 | 0.81 | 0.80 | 16 |
+
+On the old entity-level gold sets the Index linker scores the same MCC as the curated one. The
+only difference is a correct finding those sets never annotated ("Sister had breast pain").
+The held-out misses show where the Index phrasing and a note's phrasing differ: "Bell's palsy"
+became G83.9 (paralysis) instead of G51.0, "anemia in CKD" became D64.9 instead of D63.1, and
+"plantar fasciitis" became the wrong M67 code. Tinnitus, shingles and conjunctivitis were not
+found at all. Rules and Tabular facts add 15 ms per note, because per-note Tabular facts are
+computed against the codes of all 137 combination rules.
 
 ### ASP backend (clingo)
 

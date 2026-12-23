@@ -41,7 +41,7 @@
 {"section": "I.C.1.d.1(a)(ii)", "english": "Urosepsis is not synonymous with sepsis and the provider must be queried.", "ace": null, "why": "not_a_rule"}
 {"section": "I.C.1.d.2", "english": "For septic shock, sequence the systemic infection code first, then R65.21.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:code_first"}
 {"section": "I.C.1.d.2", "english": "Sequence A41.9 before R65.21.", "ace": "If the code A41.9 is assigned and the code R65.21 is assigned then the code A41.9 precedes the code R65.21.", "why": "rule"}
-{"section": "I.C.1.d.3", "english": "A code from R65.2 can never be the principal diagnosis.", "ace": null, "why": "needs_language"}
+{"section": "I.C.1.d.3", "english": "A code from R65.2 can never be the principal diagnosis.", "ace": "If a code C is assigned and the code C is in R65.2 then the code C is not first-listed.", "why": "rule", "was": "needs_language"}
 {"section": "I.C.1.e.1(a)", "english": "For a combination MRSA code such as A41.02, do not add B95.62.", "ace": null, "why": "needs_lexicon"}
 {"section": "I.C.1.e.1(d)", "english": "For both MRSA colonization and infection during an admission, both codes may be assigned.", "ace": null, "why": "not_a_rule"}
 {"section": "I.C.1.f.1", "english": "For suspected, possible or probable Zika, code the symptoms instead of A92.5.", "ace": null, "why": "needs_lexicon"}
@@ -67,7 +67,7 @@
 {"section": "I.C.6.b.3", "english": "Unspecified postoperative pain defaults to the acute code.", "ace": null, "why": "needs_lexicon"}
 {"section": "I.C.9.a.1", "english": "Hypertension with heart failure goes to I11.0, with I50.9 added for the heart failure.", "ace": "If the patient has a hypertension and the patient has a heart-failure then the code I11.0 is assigned and the code I11.0 precedes the code I50.9.", "why": "rule"}
 {"section": "I.C.9.a.2", "english": "Hypertension with CKD goes to I12.9, with N18.9 for the stage.", "ace": "If the patient has a hypertension and the patient has a chronic-kidney-disease then the code I12.9 is assigned and the code I12.9 precedes the code N18.9.", "why": "rule"}
-{"section": "I.C.9.a.2", "english": "CKD should not be coded as hypertensive if the provider indicates the CKD is not related to the hypertension.", "ace": null, "why": "needs_language"}
+{"section": "I.C.9.a.2", "english": "CKD should not be coded as hypertensive if the provider indicates the CKD is not related to the hypertension.", "ace": "If the patient has a hypertension and the patient has a chronic-kidney-disease and the chronic-kidney-disease is documented as unrelated to the hypertension then the code I12.9 is not assigned.", "why": "rule", "was": "needs_language"}
 {"section": "I.C.9.a.3", "english": "Hypertension with both heart failure and CKD goes to I13.0, not I11.0 or I12.9.", "ace": "If the patient has a hypertension and the patient has a heart-failure and the patient has a chronic-kidney-disease then the code I13.0 is assigned and the code I11.0 is not assigned and the code I12.9 is not assigned.", "why": "rule"}
 {"section": "I.C.9.a.6", "english": "Secondary hypertension needs a code for the underlying cause plus an I15 code.", "ace": null, "why": "needs_ontology"}
 {"section": "I.C.9.a.7", "english": "Elevated blood pressure without a diagnosis of hypertension is coded R03.0.", "ace": "If the patient has a elevated-blood-pressure and the patient does not have a hypertension then the code R03.0 is assigned.", "why": "rule"}
@@ -87,8 +87,8 @@
 {"section": "I.C.13.d", "english": "Osteoporosis without a current fracture uses M81.", "ace": null, "why": "needs_lexicon"}
 {"section": "I.C.14.a.1", "english": "Assign N18.6 when ESRD is documented, even if a CKD stage is also documented.", "ace": "If the patient has a end-stage-renal-disease then the code N18.6 is assigned and the code N18.9 is not assigned.", "why": "rule"}
 {"section": "I.C.14.a.2", "english": "CKD after kidney transplant uses the N18 stage code plus Z94.0.", "ace": null, "why": "needs_lexicon"}
-{"section": "I.C.15.b.1", "english": "Routine normal prenatal visits use Z34 as first-listed.", "ace": null, "why": "needs_language"}
-{"section": "I.C.15.n.1", "english": "O80 is always principal for an uncomplicated full-term delivery.", "ace": null, "why": "needs_language"}
+{"section": "I.C.15.b.1", "english": "Routine normal prenatal visits use Z34 as first-listed.", "ace": "If a code C is assigned and the code C is in Z34 then the code C is first-listed.", "why": "rule", "was": "needs_language"}
+{"section": "I.C.15.n.1", "english": "O80 is always principal for an uncomplicated full-term delivery.", "ace": "If the code O80 is assigned then the code O80 is first-listed.", "why": "rule", "was": "needs_language"}
 {"section": "I.C.16", "english": "Z05 is for healthy newborns with no condition found after study; it is not for adults.", "ace": null, "why": "needs_language"}
 {"section": "I.C.18", "english": "Symptom codes are used only when no related definitive diagnosis is established.", "ace": null, "why": "needs_ontology"}
 {"section": "I.C.18", "english": "When a symptom code is reported with a definitive diagnosis code, the diagnosis code comes first.", "ace": "If a code C is assigned and the code C is a symptom code and a code D is assigned and the code D is a diagnosis code then the code D precedes the code C.", "why": "rule"}

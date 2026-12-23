@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from ..clinical.linker import ClinicalLinker, Finding
 from .ace import AceRule, compile_rules, parse_rules
@@ -15,6 +15,54 @@ PATIENT = "patient"
 SIDE = {"RIGHT": "right", "LEFT": "left", "BILATERAL": "both"}
 PRED = {"PRESENT": "has", "UNCERTAIN": "uncertain", "HISTORICAL": "history",
         "FAMILY_HISTORY": "family", "NEGATED": "negated", "HYPOTHETICAL": "hypothetical"}
+
+
+ENCOUNTER_PATTERNS = [      # most specific first; the 7th character itself is chosen by rules
+    ("sequela", r"\b(?:sequela[e]?|late effects?|residual (?:of|from))\b"),
+    ("subsequent", r"\b(?:subsequent (?:encounter|visit|care)|routine healing|healing phase|recovery phase)\b"),
+    ("initial", r"\b(?:initial (?:encounter|visit|evaluation|treatment)|active treatment)\b"),
+]
+_REL = r"\s*(?:is |are |was |were |likely |probably )?"
+_ART = r"\s*(?:the |his |her |their |a |an |underlying )?"
+DUE_TO = re.compile(rf"^{_REL}(?:due to|secondary to|caused by|attributed to|attributable to|from|related to|"
+                    rf"associated with|in the setting of){_ART}\s*$")
+UNRELATED = re.compile(rf"^{_REL}(?:not related to|unrelated to|not due to|not secondary to|not caused by|"
+                       rf"not attributed to|not attributable to|independent of){_ART}\s*$")
+CAUSING = re.compile(rf"^{_REL}(?:causing|leading to|resulting in|with resultant|complicated by){_ART}\s*$")
+
+
+def encounter_type(note: str) -> Optional[str]:
+    low = note.lower()
+    for kind, pat in ENCOUNTER_PATTERNS:
+        if re.search(pat, low):
+            return kind
+    return None
+
+
+def relations(findings: Sequence[Finding]) -> List[Tuple[str, str, str]]:
+    """(due_to | unrelated, X, Y) between two findings of the same clause, from the words between
+    them: "anemia due to CKD", "CKD not related to hypertension", "hypertension causing CKD"."""
+    out = []
+    by_clause: Dict[str, List[Finding]] = {}
+    for f in findings:
+        by_clause.setdefault(f.clause, []).append(f)
+    for clause, fs in by_clause.items():
+        low = clause.lower()
+        spans = []
+        for f in fs:
+            i = low.find(f.raw_mention.lower())
+            if i >= 0:
+                spans.append((i, i + len(f.raw_mention), concept(f.entity)))
+        spans.sort()
+        for (a0, a1, x), (b0, b1, y) in zip(spans, spans[1:]):
+            between = low[a1:b0]
+            if UNRELATED.match(between):
+                out.append(("unrelated", x, y))
+            elif DUE_TO.match(between):
+                out.append(("due_to", x, y))
+            elif CAUSING.match(between):
+                out.append(("due_to", y, x))
+    return out
 
 
 def concept(entity: str) -> str:
@@ -36,12 +84,15 @@ class CodingResult:
     findings: List[Finding]
     facts: List[Fact]
     setting: str
+    incomplete: List[str] = field(default_factory=list)   # codes that still need a 7th character
 
     def report(self) -> str:
         out = [f"setting: {self.setting}", "final codes: " + (", ".join(self.codes) or "(none)")]
         for c in self.codes:
             out.append(f"\n[{c}]")
             out += ["  " + l for l in self.proofs[c]]
+        for c in self.incomplete:
+            out.append(f"\nINCOMPLETE {c}: needs a 7th character (no rule chose one for this encounter)")
         for c, proof in self.blocked.items():
             out.append(f"\nblocked {c}:")
             out += ["  " + l for l in proof]
@@ -77,31 +128,61 @@ class RuleCoder:
             for r in tabular_rules():
                 self.program.add(r)
         self.rules_by_id = {r.rid: r for r in self.program.rules}
-        # every code the system can mention gets a kind/3 fact
-        known = {c for v in self.linker.lexicon.values() for x in v.values() for c in ([x] if isinstance(x, str) else x)}
+        # Code facts (kind/3, in_family/3 and, with the ontology, excl1/4 and seq/4) are computed per
+        # note for the codes that note can produce plus the codes the rules mention, so a lexicon
+        # with tens of thousands of codes (the Alphabetic Index) costs nothing up front.
+        self.families = {lit.args[2] for r in self.program.rules for lit in r.body
+                         if lit.pred == "in_family" and isinstance(lit.args[2], str)}
+        rule_codes = set()
         for r in self.program.rules:
             for lit in [r.head] + r.body:
                 args = lit.args[1:2] if lit.pred == "in_family" else lit.args     # a family is not a code
-                known |= {a for a in args if isinstance(a, str) and re.match(r"^[A-Z][0-9][0-9A-Z]", a)}
-        kind = (lambda c: ontology.kind(c) if c in ontology else code_kind(c)) if ontology is not None else code_kind
-        self.known_codes = sorted(known)
-        self.kind_facts: List[Fact] = [("kind", PATIENT, c, kind(c)) for c in self.known_codes]
-        families = {lit.args[2] for r in self.program.rules for lit in r.body
-                    if lit.pred == "in_family" and isinstance(lit.args[2], str)}
-        known -= families - {c for c in known if any(c == x for v in self.linker.lexicon.values() for x in v.values())}
-        member = (lambda c, f: ontology.in_family(c, f)) if ontology is not None else (lambda c, f: c.startswith(f))
-        self.kind_facts += [("in_family", PATIENT, c, f) for c in self.known_codes for f in sorted(families)
-                            if member(c, f) and c != f]
-        if ontology is not None:
-            self.kind_facts += ontology.facts(self.known_codes, PATIENT)
+                rule_codes |= {a for a in args if isinstance(a, str) and re.match(r"^[A-Z][0-9][0-9A-Z]", a)}
+        self.rule_codes = sorted(rule_codes - self.families)
+        self._kind = (lambda c: ontology.kind(c) if c in ontology else code_kind(c)) if ontology is not None else code_kind
+        self._member = (lambda c, f: ontology.in_family(c, f)) if ontology is not None else (lambda c, f: c.startswith(f))
+        self._code_fact_cache: Dict[str, List[Fact]] = {}
+        self._static_facts = self._per_code_facts(self.rule_codes) + \
+            (ontology.facts(self.rule_codes, PATIENT) if ontology is not None else [])
+
+    def _per_code_facts(self, codes) -> List[Fact]:
+        out: List[Fact] = []
+        for c in codes:
+            hit = self._code_fact_cache.get(c)
+            if hit is None:
+                hit = [("kind", PATIENT, c, self._kind(c))] + \
+                      [("in_family", PATIENT, c, f) for f in sorted(self.families) if c != f and self._member(c, f)]
+                self._code_fact_cache[c] = hit
+            out += hit
+        return out
+
+    def lexicon_codes(self) -> List[str]:
+        return sorted({c for v in self.linker.lexicon.values() for x in v.values()
+                       for c in ([x] if isinstance(x, str) else x)})
+
+    def code_facts(self, codes: Iterable[str]) -> List[Fact]:
+        """kind / in_family / Tabular facts for these codes together with the rules' codes."""
+        new = sorted(set(codes) - set(self.rule_codes))
+        out = list(self._static_facts) + self._per_code_facts(new)
+        if self.ontology is not None and new:
+            out += self.ontology.facts(set(new) | set(self.rule_codes), PATIENT, base=self.rule_codes)
+        return out
+
+    @property
+    def kind_facts(self) -> List[Fact]:
+        """All code facts for every lexicon code (small lexicons; used by tools and the tutorial)."""
+        return self.code_facts(self.lexicon_codes())
 
     def _candidates(self, f: Finding) -> List[str]:
         cmap = self.linker.lexicon.get(f.entity, {})
         val = cmap.get(f"PRESENT_{f.laterality}") or cmap.get("PRESENT_UNSPECIFIED") or cmap.get("PRESENT")
         return [] if val is None else ([val] if isinstance(val, str) else list(val))
 
-    def facts_for(self, findings: Sequence[Finding], setting: str) -> List[Fact]:
+    def facts_for(self, findings: Sequence[Finding], setting: str, note: str = "") -> List[Fact]:
         facts: List[Fact] = [("patient", PATIENT), ("setting", PATIENT, setting)]
+        enc = encounter_type(note) if note else None
+        if enc:
+            facts.append(("encounter", PATIENT, enc))
         for f in findings:
             c = concept(f.entity)
             facts.append((PRED[f.assertion], PATIENT, c))
@@ -111,8 +192,14 @@ class RuleCoder:
                 facts.append(("candidate", PATIENT, c, code))
             for code in f.codes:                     # codes the linker assigned directly
                 facts.append(("code", PATIENT, code))
+            cm = self.linker.lexicon.get(f.entity, {})
+            base = cm.get(f"SEVENTH_{f.laterality}") or cm.get("SEVENTH_UNSPECIFIED")
+            if isinstance(base, str) and f.assertion in ("PRESENT", "HISTORICAL"):
+                facts += [("code", PATIENT, base), ("needs7", PATIENT, base)]
+        facts += [(rel, PATIENT, x, y) for rel, x, y in relations(findings)]
+        note_codes = {f[3] for f in facts if f[0] == "candidate"} | {f[2] for f in facts if f[0] == "code"}
         seen, out = set(), []
-        for x in facts + getattr(self, "kind_facts", []):
+        for x in facts + self.code_facts(note_codes):
             if x not in seen:
                 seen.add(x)
                 out.append(x)
@@ -122,20 +209,37 @@ class RuleCoder:
         if setting not in ("outpatient", "inpatient"):
             raise ValueError("setting must be 'outpatient' or 'inpatient'")
         findings = self.linker.process(note)
-        facts = self.facts_for(findings, setting)
+        facts = self.facts_for(findings, setting, note)
         m = self.program.run(facts)
         explain = lambda f: m.explain(f, self.rules_by_id, hide=("patient",))
 
         final_codes = [f[2] for f in m.query("final")]
         final = _sequence(self._base_order(final_codes, findings, m), [(f[2], f[3]) for f in m.query("precedes")])
+        final = _first_listed(final, {f[2] for f in m.query("first")}, {f[2] for f in m.query("not_first")})
+        # 7th characters: a rule adds one to a code that needs it (E.g. initial encounter -> A)
+        ext = {}
+        for f in sorted(m.query("ext")):
+            ext.setdefault(f[2], f[3])
+        needs = {f[2] for f in m.query("needs7")}
+        incomplete, renamed = [], {}
+        for c in list(final):
+            if c in needs:
+                full = compose_seventh(c, ext[c]) if c in ext else None
+                if full and (self.ontology is None or self.ontology.billable(full)):
+                    renamed[c] = full
+                else:
+                    incomplete.append(c)
+        final = [renamed.get(c, c) for c in final]
         blocked = {f[2]: explain(f) for f in m.query("blocked") if ("code", PATIENT, f[2]) in m.facts}
         conflicts, seen_pairs = [], set()
         for f in m.query("conflict"):                 # an Excludes1 pair is often noted at both codes
             if frozenset(f[2:4]) not in seen_pairs:
                 seen_pairs.add(frozenset(f[2:4]))
                 conflicts.append((f[2], f[3], explain(f)))
-        proofs = {c: explain(("final", PATIENT, c)) for c in final}
-        return CodingResult(final, blocked, conflicts, proofs, findings, facts, setting)
+        back = {v: k for k, v in renamed.items()}
+        proofs = {c: explain(("final", PATIENT, back.get(c, c))) + (
+            [l for l in explain(("ext", PATIENT, back[c], ext[back[c]]))] if c in back else []) for c in final}
+        return CodingResult(final, blocked, conflicts, proofs, findings, facts, setting, incomplete)
 
 
     def _base_order(self, codes: List[str], findings: Sequence[Finding], m) -> List[str]:
@@ -180,6 +284,24 @@ def _walk(m, fact, seen=None):
     for u in m.why.get(fact, ("?", ()))[1]:
         if u[0] != "not":
             out += _walk(m, u, seen)
+    return out
+
+
+def compose_seventh(base: str, ch: str) -> str:
+    """S72.001 + A -> S72.001A; T28.40 + D -> T28.40XD; S06.0 + A -> S06.0XXA (placeholder X)."""
+    raw = base.replace(".", "")
+    raw = raw.ljust(6, "X") + ch
+    return raw[:3] + "." + raw[3:]
+
+
+def _first_listed(codes: List[str], first: set, never: set) -> List[str]:
+    """Codes a rule makes first-listed go to the front (in their current order); a code that may
+    never be first-listed moves behind the first code that may."""
+    out = [c for c in codes if c in first] + [c for c in codes if c not in first]
+    if out and out[0] in never:
+        k = next((i for i, c in enumerate(out) if c not in never), None)
+        if k is not None:
+            out.insert(0, out.pop(k))
     return out
 
 

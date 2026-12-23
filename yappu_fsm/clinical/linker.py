@@ -30,7 +30,7 @@ import re
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import Iterable, Dict, List, Optional, Sequence, Tuple, Union
 
 from .phonetic import clinical_phonetic_key, phonetic_word, similarity
 
@@ -159,7 +159,9 @@ class ClinicalLinker:
     # Pseudo-triggers stop a NEGATED trigger from opening a scope (NegEx [PSEU]).
     PSEUDO_TRIGGERS = [r"\bno change\b", r"\bno increase\b", r"\bnot only\b", r"\bgram negative\b",
                        r"\bwithout difficulty\b", r"\bnot (?:been )?ruled out\b", r"\bnot rule out\b",
-                       r"\bcannot be ruled out\b", r"\bno further\b", r"\bnot certain whether\b"]
+                       r"\bcannot be ruled out\b", r"\bno further\b", r"\bnot certain whether\b",
+                       # relatedness, not negation: "CKD not related to hypertension" keeps hypertension
+                       r"\bnot (?:related|due|secondary|attributed|attributable) to\b", r"\bnot caused by\b"]
     # CONJ terminators end a scope inside a clause (NegEx [CONJ]).
     CONJ = [r"\baside from\b", r"\bapart from\b", r"\bsecondary to\b", r"\bcause of\b", r"\bsource of\b",
             r"\bdue to\b", r"\bexcept\b"]
@@ -170,7 +172,10 @@ class ClinicalLinker:
     def __init__(self, lexicon: Lexicon, max_laterality_distance: int = 4,
                  fuzzy_threshold: float = 0.84, min_fuzzy_word_len: int = 5,
                  post_window_chars: int = 30, max_scope_tokens: int = 6,
-                 setting: str = "outpatient", index: bool = True):
+                 setting: str = "outpatient", index: bool = True, exact_only: Iterable[str] = ()):
+        """``exact_only``: entries matched only exactly (no phonetic or edit-distance match), e.g. the
+        tens of thousands of entries built from the Alphabetic Index, where fuzzy matching would
+        turn ordinary words into rare diagnoses ("cardiac" -> "acardia")."""
         if setting not in SETTINGS:
             raise ValueError(f"setting must be one of {SETTINGS}")
         self.setting = setting
@@ -180,14 +185,17 @@ class ClinicalLinker:
         self.min_fuzzy_len = min_fuzzy_word_len
         self.post_window = post_window_chars
         self.max_scope = max_scope_tokens
-        self.index = [{"canonical": k, "words": k.split(), "code_map": v} for k, v in self.lexicon.items()]
+        self.exact_only = {e.lower() for e in exact_only}
+        self.index = [{"canonical": k, "words": k.split(), "code_map": v, "exact": k in self.exact_only}
+                      for k, v in self.lexicon.items()]
         self.max_ngram = max((len(e["words"]) for e in self.index), default=1)
         self.use_index = index
         self._first_word_index = defaultdict(set)
         self._cand_cache: Dict[str, Tuple[int, ...]] = {}
         if index:
             for i, e in enumerate(self.index):
-                for key in self._index_keys(e["words"][0]):
+                keys = ["x:" + e["words"][0]] if e["exact"] else self._index_keys(e["words"][0])
+                for key in keys:
                     self._first_word_index[key].add(i)
 
     # ------------------------------------------------------------------ index
@@ -261,7 +269,12 @@ class ClinicalLinker:
                     e = self.index[ci]
                     if len(e["words"]) != n:
                         continue
-                    kinds = [self._word_match(a, b) for a, b in zip(span, e["words"])]
+                    if e["exact"]:
+                        if span != e["words"]:
+                            continue
+                        kinds = ["EXACT"] * n
+                    else:
+                        kinds = [self._word_match(a, b) for a, b in zip(span, e["words"])]
                     if None in kinds:
                         continue
                     phrase, canon = " ".join(span), e["canonical"]

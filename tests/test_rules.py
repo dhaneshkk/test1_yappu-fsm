@@ -3,7 +3,7 @@ import time
 import pytest
 
 from yappu_fsm import data_path
-from yappu_fsm.clinical import ClinicalLinker
+from yappu_fsm.clinical import ClinicalLinker, load_lexicon
 from yappu_fsm.rules import AceError, DatalogError, RuleCoder, compile_rules, parse_rule, parse_rules
 from yappu_fsm.rules.datalog import Literal, Program, Rule, Var
 
@@ -171,5 +171,71 @@ def test_code_variables_and_kinds_parse():
     r = parse_rule("If a code C is assigned and the code C is a symptom code and a code D is assigned "
                    "and the code D is a diagnosis code then the code D precedes the code C.")
     assert r.paraphrase().endswith("THEN { code D is sequenced before code C }")
-    with pytest.raises(AceError, match="only sequencing may use a code variable"):
+    with pytest.raises(AceError, match="a code variable can be sequenced or first-listed, not assigned"):
         parse_rule("If a code C is assigned then the code C is not assigned.")
+
+
+# ------------------------------------------------------------------ first-listed, 7th character, relatedness
+from yappu_fsm.rules.coder import compose_seventh, encounter_type, relations  # noqa: E402
+
+
+def test_compose_seventh():
+    assert compose_seventh("S72.001", "A") == "S72.001A"
+    assert compose_seventh("T28.40", "D") == "T28.40XD"
+    assert compose_seventh("S06.0", "A") == "S06.0XXA"
+
+
+def test_encounter_type():
+    assert encounter_type("Hip fracture, initial encounter.") == "initial"
+    assert encounter_type("Follow-up, routine healing.") == "subsequent"
+    assert encounter_type("Late effect of stroke.") == "sequela"
+    assert encounter_type("Hip fracture.") is None
+
+
+def _coder(extra=None, rules=None):
+    lex = load_lexicon(data_path("icd10cm_example_lexicon.json"))
+    lex.update(extra or {})
+    return RuleCoder(ClinicalLinker(lex), rules or data_path("icd10cm_rules.ace"))
+
+
+def test_relatedness_in_bundled_rules():
+    c = _coder()
+    assert c.code("HTN and CKD.").codes == ["I12.9", "N18.9"]
+    assert c.code("HTN. CKD not related to hypertension.").codes == ["I10", "N18.9"]
+    rel = relations(ClinicalLinker(load_lexicon(data_path("icd10cm_example_lexicon.json"))).process(
+        "CKD not related to hypertension."))
+    assert rel == [("unrelated", "chronic-kidney-disease", "hypertension")]
+
+
+def test_due_to_rule():
+    c = _coder({"anemia": {"PRESENT_UNSPECIFIED": "D64.9"}},
+               "If the patient has a anemia and the anemia is due to the chronic-kidney-disease then the code D63.1 "
+               "is assigned and the code D64.9 is not assigned and the code N18.9 precedes the code D63.1.")
+    assert c.code("Anemia due to CKD.").codes == ["N18.9", "D63.1"]
+    assert c.code("Anemia. CKD.").codes == ["D64.9", "N18.9"]
+    assert c.code("CKD causing anemia.").codes == ["N18.9", "D63.1"]
+
+
+def test_seventh_character_rules():
+    c = _coder({"femoral neck fracture": {"SEVENTH_UNSPECIFIED": "S72.001"}})
+    assert c.code("Femoral neck fracture, initial encounter.").codes == ["S72.001A"]
+    assert c.code("Femoral neck fracture, routine healing.").codes == ["S72.001D"]
+    r = c.code("Femoral neck fracture.")
+    assert r.incomplete == ["S72.001"] and "INCOMPLETE S72.001" in r.report()
+
+
+def test_first_listed():
+    c = _coder()
+    assert c.code("Severe sepsis. Sepsis.").codes[0] == "A41.9"            # R65.20 never first-listed
+    c2 = _coder(rules="If the code I10 is assigned then the code I10 is first-listed.")
+    assert c2.code("Fever. HTN.").codes[0] == "I10"
+
+
+def test_new_constructs_in_automaton():
+    from yappu_fsm.rules.translate import AceGrammar, known_codes
+    lex = load_lexicon(data_path("icd10cm_example_lexicon.json"))
+    g = AceGrammar(lex, known_codes(lex, open(data_path("icd10cm_rules.ace"), encoding="utf-8").read()))
+    for r in parse_rules(open(data_path("icd10cm_rules.ace"), encoding="utf-8").read(), concepts=lex):
+        assert g.is_complete(g.words_of(r.text)), r.text
+    assert "first-listed" in g.next_words("If the code I10 is assigned then the code I10 is".split())
+    assert "initial-encounter" in g.next_words("If the encounter is an".split())

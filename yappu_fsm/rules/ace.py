@@ -23,15 +23,22 @@ Grammar (one rule per sentence)::
               | "a code" VAR "is assigned"                      (introduces a code variable)
               | "the code" (CODE|VAR) "is a" KIND "code"       KIND: diagnosis | symptom | factor | external
               | "the code" (CODE|VAR) "is in" FAMILY           FAMILY: a category or subcategory, e.g. E11.3
+              | "the code" (CODE|VAR) "needs a 7th character"
+              | "the encounter is" ("a"|"an") ("initial-encounter" | "subsequent-encounter" | "sequela-encounter")
+              | "the" CONCEPT "is due to the" CONCEPT
+              | "the" CONCEPT "is" ["not"] "documented as unrelated to the" CONCEPT
     conseq   := "the code" CODE "is" ["not"] "assigned"
               | "the candidate code of" VAR "is assigned"
               | "the code" (CODE|VAR) "precedes the code" (CODE|VAR)
               | "the codes" CODE "and" CODE "conflict"
+              | "the code" (CODE|VAR) "is" ["not"] "first-listed"
+              | "the 7th character" CHAR "is added to the code" (CODE|VAR)
     subj     := ("a"|"the") "patient"
     term     := ("a"|"an") CONCEPT | ("a"|"an") "diagnosis" VAR | VAR | "the" CONCEPT
 
 Datalog vocabulary produced: patient/1 (implicit in every rule), has/2, uncertain/2, history/2, family/2, setting/2,
-side/3, candidate/3, kind/3, in_family/3, code/2, blocked/2, precedes/3, conflict/3 and the built-in
+side/3, candidate/3, kind/3, in_family/3, encounter/2, needs7/2, due_to/3, unrelated/3, code/2, first/2,
+not_first/2, ext/3, blocked/2, precedes/3, conflict/3 and the built-in
 ``final(P, C) :- code(P, C), not blocked(P, C).``
 """
 
@@ -48,6 +55,7 @@ VAR_RE = re.compile(r"^[A-Z][0-9]?$")
 CONCEPT_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 P = Var("P")
 SETTINGS = {"outpatient-encounter": "outpatient", "inpatient-encounter": "inpatient"}
+ENCOUNTERS = {"initial-encounter": "initial", "subsequent-encounter": "subsequent", "sequela-encounter": "sequela"}
 SIDES = {"left": "left", "right": "right", "both": "both"}
 KINDS = ("diagnosis", "symptom", "factor", "external")
 FINAL_RULE = Rule(Literal("final", (P, Var("C"))), [Literal("code", (P, Var("C"))), Literal("blocked", (P, Var("C")), True)],
@@ -86,6 +94,14 @@ class Atom:
             "block": f"code {a[0]} is blocked",
             "precedes": f"code {a[0]} is sequenced before code {a[1]}",
             "conflict": f"codes {a[0]} and {a[1]} conflict",
+            "encounter": f"the encounter is {a[0]}",
+            "needs7": f"code {a[0]} needs a 7th character",
+            "due_to": f"{a[0]} is due to {a[1]}",
+            "unrelated": f"{a[0]} is documented as unrelated to {a[1]}",
+            "not_unrelated": f"it is not documented that {a[0]} is unrelated to {a[1]}",
+            "first": f"code {a[0]} is first-listed",
+            "not_first": f"code {a[0]} is never first-listed",
+            "ext": f"7th character {a[1]} is added to code {a[0]}",
         }[self.kind]
 
 
@@ -111,6 +127,8 @@ class AceRule:
             k, args = a.kind, a.args
             if k == "not_has":
                 body.append(Literal("has", (P,) + args, True))
+            elif k == "not_unrelated":
+                body.append(Literal("unrelated", (P,) + args, True))
             elif k == "not_code":
                 body.append(Literal("code", (P,) + args, True))
             else:
@@ -125,7 +143,7 @@ class AceRule:
                 rules.append(Rule(Literal("code", (P, cv)), body + [Literal("candidate", (P, c.args[0], cv))], rid, self.text))
             elif c.kind == "block":
                 rules.append(Rule(Literal("blocked", (P,) + c.args), list(body), rid, self.text))
-            elif c.kind in ("precedes", "conflict"):
+            elif c.kind in ("precedes", "conflict", "first", "not_first", "ext"):
                 rules.append(Rule(Literal(c.kind, (P,) + c.args), list(body), rid, self.text))
         return rules
 
@@ -237,7 +255,9 @@ class _Parser:
         if self.at("the encounter is"):
             self.phrase("the encounter is")
             self.word("a", "an")
-            s = self.word(*SETTINGS)
+            s = self.word(*SETTINGS, *ENCOUNTERS)
+            if s in ENCOUNTERS:                        # 7th-character encounter type (A / D / S)
+                return Atom("encounter", (ENCOUNTERS[s],))
             return Atom("setting", (SETTINGS[s],))
         if self.at("a code"):
             self.phrase("a code")
@@ -247,6 +267,9 @@ class _Parser:
         if self.at("the code"):
             self.phrase("the code")
             c = self.code_or_var()
+            if self.at("needs a 7th character"):
+                self.phrase("needs a 7th character")
+                return Atom("needs7", (c,))
             self.word("is")
             if self.peek().lower() == "in":            # code family: the code C is in E11.3
                 self.i += 1
@@ -264,6 +287,15 @@ class _Parser:
         if t == "the":
             self.i += 1
             subj = self.var() if VAR_RE.match(self.peek()) else self.concept()
+            if self.at("is due to the"):                 # relatedness (documented "due to" / "secondary to")
+                self.phrase("is due to the")
+                return Atom("due_to", (subj, self.concept()))
+            if self.at("is documented as unrelated to the"):
+                self.phrase("is documented as unrelated to the")
+                return Atom("unrelated", (subj, self.concept()))
+            if self.at("is not documented as unrelated to the"):
+                self.phrase("is not documented as unrelated to the")
+                return Atom("not_unrelated", (subj, self.concept()))
             self.phrase("is on")
             if self.peek().lower() == "both":
                 self.phrase("both sides")
@@ -275,6 +307,14 @@ class _Parser:
         self.fail("a condition ('the patient has ...', 'the code ... is assigned', 'the encounter is ...')")
 
     def conseq(self) -> Atom:
+        if self.at("the 7th character"):
+            self.phrase("the 7th character")
+            ch = self.peek()
+            if not re.fullmatch(r"[A-Z0-9]", ch):
+                self.fail("a 7th character such as A, D or S")
+            self.i += 1
+            self.phrase("is added to the code")
+            return Atom("ext", (self.code_or_var(), ch))
         if self.at("the candidate code of"):
             self.phrase("the candidate code of")
             v = self.var()
@@ -292,15 +332,17 @@ class _Parser:
         if self.peek().lower() == "precedes":
             self.phrase("precedes the code")
             return Atom("precedes", (c, self.code_or_var()))
-        if isinstance(c, Var):
-            self.fail("'precedes' (only sequencing may use a code variable)")
         self.word("is")
-        if self.peek().lower() == "not":
+        neg = self.peek().lower() == "not"
+        if neg:
             self.i += 1
-            self.word("assigned")
-            return Atom("block", (c,))
+        if self.peek().lower() == "first-listed":       # principal / first-listed position
+            self.i += 1
+            return Atom("not_first" if neg else "first", (c,))
+        if isinstance(c, Var):
+            self.fail("'first-listed' (a code variable can be sequenced or first-listed, not assigned)")
         self.word("assigned")
-        return Atom("assign", (c,))
+        return Atom("block" if neg else "assign", (c,))
 
     def rule(self, rid: str) -> AceRule:
         self.word("if")

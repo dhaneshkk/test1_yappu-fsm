@@ -5,8 +5,9 @@
 # --- "With" convention (Guideline I.A.15): diabetes + CKD -> combination code, plus CKD stage
 DM_CKD: If the patient has a type-2-diabetes and the patient has a chronic-kidney-disease then the code E11.22 is assigned and the code E11.22 precedes the code N18.9.
 
-# --- Hypertension + CKD are presumed linked (Guideline I.C.9.a.2): I12.9 replaces I10
-HTN_CKD: If the patient has a hypertension and the patient has a chronic-kidney-disease then the code I12.9 is assigned and the code I10 is not assigned and the code I12.9 precedes the code N18.9.
+# --- Hypertension + CKD are presumed linked (Guideline I.C.9.a.2): I12.9 replaces I10,
+#     unless the provider documents that the CKD is not related to the hypertension
+HTN_CKD: If the patient has a hypertension and the patient has a chronic-kidney-disease and the chronic-kidney-disease is not documented as unrelated to the hypertension then the code I12.9 is assigned and the code I10 is not assigned and the code I12.9 precedes the code N18.9.
 
 # --- E11.9 means "without complications": it cannot stand next to a complication code
 E11_9_A: If the code E11.22 is assigned then the code E11.9 is not assigned.
@@ -34,3 +35,11 @@ INPT_UNCERTAIN: If the encounter is an inpatient-encounter and the patient has a
 SEQ_DX_SYMPTOM: If a code C is assigned and the code C is a symptom code and a code D is assigned and the code D is a diagnosis code then the code D precedes the code C.
 SEQ_DX_FACTOR: If a code C is assigned and the code C is a factor code and a code D is assigned and the code D is a diagnosis code then the code D precedes the code C.
 SEQ_SYMPTOM_FACTOR: If a code C is assigned and the code C is a factor code and a code D is assigned and the code D is a symptom code then the code D precedes the code C.
+
+# --- First-listed position (Guideline I.C.1.d.3): a code from R65.2 is never the principal diagnosis
+SEPSIS_R65_NOT_FIRST: If a code C is assigned and the code C is in R65.2 then the code C is not first-listed.
+
+# --- 7th character from the encounter type (Guidelines I.A.2, I.C.19.a): A initial, D subsequent, S sequela
+SEV_INITIAL: If the encounter is an initial-encounter and a code C is assigned and the code C needs a 7th character then the 7th character A is added to the code C.
+SEV_SUBSEQUENT: If the encounter is a subsequent-encounter and a code C is assigned and the code C needs a 7th character then the 7th character D is added to the code C.
+SEV_SEQUELA: If the encounter is a sequela-encounter and a code C is assigned and the code C needs a 7th character then the 7th character S is added to the code C.

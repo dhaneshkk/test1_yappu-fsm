@@ -86,3 +86,25 @@ def evaluate(linker, gold_path: Union[str, Path]) -> dict:
         "assertion_accuracy": round(sum(t == p for t, p in zip(a_t, a_p)) / max(1, len(a_t)), 4),
         "errors": errors,
     }
+
+
+def evaluate_codes(code_fn, gold_path: Union[str, Path]) -> dict:
+    """Code-level evaluation. ``code_fn(note) -> list of codes``; gold rows ``{"note", "codes"}``.
+
+    Precision / recall / F1 over (note, code) pairs, and binary MCC over every (note, code) pair
+    in the universe of codes that appear in the gold or the output of any note."""
+    rows = [json.loads(l) for l in Path(gold_path).read_text(encoding="utf-8").splitlines() if l.strip()]
+    preds = [set(code_fn(r["note"])) for r in rows]
+    golds = [set(r["codes"]) for r in rows]
+    universe = set().union(*preds, *golds)
+    tp = sum(len(p & g) for p, g in zip(preds, golds))
+    fp = sum(len(p - g) for p, g in zip(preds, golds))
+    fn = sum(len(g - p) for p, g in zip(preds, golds))
+    y_t = [str(c in g) for g in golds for c in sorted(universe)]
+    y_p = [str(c in p) for p in preds for c in sorted(universe)]
+    prec = tp / (tp + fp) if tp + fp else 0.0
+    rec = tp / (tp + fn) if tp + fn else 0.0
+    return {"n": len(rows), "precision": round(prec, 4), "recall": round(rec, 4),
+            "f1": round(2 * prec * rec / (prec + rec), 4) if prec + rec else 0.0, "mcc": round(mcc(y_t, y_p), 4),
+            "errors": [{"note": r["note"], "missed": sorted(g - p), "extra": sorted(p - g)}
+                       for r, p, g in zip(rows, preds, golds) if p != g]}
