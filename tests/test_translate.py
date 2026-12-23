@@ -128,12 +128,44 @@ class FakeLLM:
         return gold
 
 
+class HallucinatingLLM(FakeLLM):
+    """Valid grammar, invented code: the parser accepts it, grounding must flag it."""
+
+    def reply(self, messages):
+        out = super().reply(messages)
+        return out.replace("R50.9", "R68.83") if out.startswith("If") else out
+
+
+class NoisyLLM(FakeLLM):
+    """Consistent on easy guidelines; on hard ones each sample gives a different valid rule
+    (codes swapped, or assigned/not assigned flipped). Voting should flag exactly those."""
+
+    HARD = {"Pneumonia makes cough integral, so cough is not separately coded.",
+            "N18.9 should come after I12.9 on the claim.",
+            "Fever is a symptom of UTI and is not coded when N39.0 is assigned."}
+
+    def reply(self, messages, temperature=None):
+        out = super().reply(messages)
+        english = _english_of(next(m["content"] for m in messages[::-1] if m["role"] == "user"
+                                   and not m["content"].startswith("That sentence")))
+        if english not in self.HARD or not out.startswith("If"):
+            return out
+        k = self.calls % 3
+        codes = __import__("re").findall(r"[A-Z][0-9][0-9A-Z]\.?[0-9A-Z]*", out)
+        if k == 1 and len(codes) >= 2:
+            return out.replace(codes[0], "@").replace(codes[1], codes[0]).replace("@", codes[1])
+        if k == 2:
+            return out.replace("is not assigned", "is @").replace("is assigned", "is not assigned").replace("is @", "is assigned")
+        return out
+
+
 def _serve(fake):
     class H(BaseHTTPRequestHandler):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            args = (body["messages"], body.get("temperature")) if isinstance(fake, NoisyLLM) else (body["messages"],)
             out = json.dumps({"choices": [{"message": {"role": "assistant",
-                                                       "content": fake.reply(body["messages"])}}]}).encode()
+                                                       "content": fake.reply(*args)}}]}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(out)))
@@ -172,6 +204,61 @@ def test_chain_on_wild_set(chat):
     chain = ChainTranslator([PatternTranslator(linker, LEX), LLMTranslator(backend, linker, LEX, CODES)])
     r = evaluate_translator(chain, data_path("gold_guidelines_wild.jsonl"), LEX)
     assert r["equivalence"] == 1.0 and r["decision_mcc"] == 1.0
+
+
+@pytest.fixture()
+def serve_fake():
+    servers = []
+
+    def start(fake):
+        srv = _serve(fake)
+        servers.append(srv)
+        return ChatBackend(f"http://127.0.0.1:{srv.server_address[1]}/v1", "fake")
+    yield start
+    for srv in servers:
+        srv.shutdown()
+
+
+def test_grounding_flags_invented_code(serve_fake):
+    tr = LLMTranslator(serve_fake(HallucinatingLLM()), ClinicalLinker(LEX), LEX, CODES)
+    c = tr.translate("Do not code fever if pneumonia is diagnosed.")
+    assert c.status == "ok" and "R68.83" in c.ace
+    assert c.needs_review and "R68.83" in c.flags[0]
+    # codes that come from a concept's lexicon entry are grounded
+    ok = PatternTranslator(ClinicalLinker(LEX), LEX).translate("Do not code fever if pneumonia is diagnosed.")
+    assert ok.status == "ok" and not ok.flags
+
+
+def test_grounding_flags_unfound_concept():
+    from yappu_fsm.rules.translate import Candidate, finish, ground, normalize
+    c = finish(Candidate("GERD is K21.9.", "If the patient has a asthma then the code K21.9 is assigned.", ""), LEX)
+    ground(c, normalize("GERD is K21.9.", ClinicalLinker(LEX)), LEX)
+    assert c.needs_review and "asthma" in c.flags[-1]
+
+
+def test_voting_flags_inconsistent_answers(serve_fake):
+    tr = LLMTranslator(serve_fake(NoisyLLM()), ClinicalLinker(LEX), LEX, CODES, samples=3)
+    r = evaluate_translator(tr, data_path("gold_guidelines_wild.jsonl"), LEX)
+    hard = {d["english"]: d for d in r["details"] if d["english"] in NoisyLLM.HARD}
+    assert all(d["flags"] and d["agreement"] < 0.75 for d in hard.values())
+    easy = [d for d in r["details"] if d["english"] not in NoisyLLM.HARD and d["status"] == "ok"]
+    assert easy and all(d["agreement"] == 1.0 for d in easy)
+    assert r["auto_precision"] == 1.0                     # what --yes would keep is all correct
+
+
+def test_vote_prefers_decline_on_tie():
+    from yappu_fsm.rules.translate import Candidate, finish, vote
+    a = finish(Candidate("x", "If the code J18.9 is assigned then the code R05.9 is not assigned.", ""), LEX)
+    d = finish(Candidate("x", None, "", reason="not a rule"), LEX)
+    best = vote([a, d], 0.75)
+    assert best.status == "declined" and best.agreement == 0.5
+
+
+def test_yes_skips_flagged(capsys):
+    from yappu_fsm.rules.translate import Candidate, finish
+    c = finish(Candidate("x", "If the code J18.9 is assigned then the code R05.9 is not assigned.", ""), LEX)
+    c.flags.append("samples disagree: 2/3 gave this rule")
+    assert review([c], accept_all=True, show=lambda _: None, concepts=LEX) == []
 
 
 def test_review_and_write(tmp_path):
