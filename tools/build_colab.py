@@ -137,6 +137,26 @@ for _n in ["T1DM and T2DM both listed. Mild NPDR OD.", "Septic shock. Sepsis. Lo
     _r = _oc.code(_n)
     print(f"  {_n}\n    codes {_r.codes}  conflicts {[(a, b) for a, b, _ in _r.conflicts]}")
 
+# 3e ── lexicon from the Alphabetic Index; first-listed, 7th characters, relatedness ──
+banner("3e · Alphabetic Index lexicon · first-listed · 7th characters · 'due to'")
+from yappu_fsm.ontology.index import combination_rules, index_linker, load_default_index, merge
+from yappu_fsm.clinical.metrics import evaluate_codes
+_idx = load_default_index()
+if _idx is None:
+    print("Index lexicon not built (set FETCH_TABULAR = True to download it from CDC)")
+else:
+    _IL = index_linker(LEX, _idx.entries)
+    print(f"{len(_idx.entries):,} Index phrases; e.g.", [(f.entity, f.codes) for f in _IL.process("Kidney stone. Acute cystitis.")])
+    for _g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl"):
+        for _name, _lk in (("curated", ClinicalLinker(LEX)), ("curated + Index", _IL)):
+            _r = evaluate_codes(lambda n: ClinicalLinker.allowed_codes(_lk.process(n)), data_path(_g))
+            print(f"  {_g:32s} {_name:16s} F1={_r['f1']:.2f} MCC={_r['mcc']:.2f}")
+_fc = RuleCoder(ClinicalLinker(LEX), data_path("icd10cm_rules.ace"), ontology=_tab)
+for _n in ["HTN and CKD.", "HTN. CKD not related to hypertension.", "Severe sepsis. Sepsis.",
+           "Rt femoral neck fracture, initial encounter.", "Femoral neck fracture."]:
+    _r = _fc.code(_n)
+    print(f"  {_n:46s} -> {_r.codes}" + (f"  incomplete {_r.incomplete}" if _r.incomplete else ""))
+
 # 4 ── constrained decoding through model.generate() ──────────────────────────
 banner("4 · Constrained decoding (random tiny GPT-2: validity comes from the processor)")
 from yappu_fsm.demo import run_demo

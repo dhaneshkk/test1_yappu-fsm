@@ -1349,7 +1349,7 @@ function drawSim() {
 const GR = AG.make(DATA.grammar);
 function drawEditor() {
   const words = GR.wordsOf($("#edIn").value), nxt = GR.nextWords(words), done = GR.isComplete(words);
-  $("#edStatus").innerHTML = done ? '<span style="color:var(--ok)">complete rule ✓</span>' : nxt.length ? `${words.length} words · ${nxt.length} possible next words` : '<span style="color:var(--bad)">not in the coding-rule language</span>';
+  $("#edStatus").innerHTML = done ? '<span style="color:var(--ok)">complete rule ✓</span>' : nxt.length ? `${words.length} words · ${nxt.length} possible next words` : `<span style="color:var(--bad)">not in the coding-rule language${words.length && /^[A-Z][0-9][0-9A-Z]/.test(words[words.length - 1]) ? " (the editor offers only codes from the lexicon and the rules)" : ""}</span>`;
   const show = nxt.slice(0, 48);
   $("#edNext").innerHTML = show.map((w) => `<button type="button" class="codechip" style="font-size:13px; padding:3px 8px" data-w="${esc(w)}">${esc(w)}</button>`).join("") + (nxt.length > show.length ? `<span class="mono">+${nxt.length - show.length} more (type to narrow)</span>` : "");
   document.querySelectorAll("#edNext [data-w]").forEach((b) => (b.onclick = () => {

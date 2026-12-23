@@ -343,9 +343,38 @@ consistent on easy guidelines and inconsistent on hard ones). With that noisy fa
 set, one sample gives precision 0.78 and nothing useful from the flags (flag MCC −0.19: the only
 flag was a false alarm on "type 2 diabetic"). Three samples flag the inconsistent rules, and the
 unflagged rules `--yes` would keep reach precision 1.00 (flag MCC 0.60). These numbers show the
-mechanism works; they are not a measure of any real model. No real LLM has been scored on these sets yet; run
-`yappu ace eval -v --backend chat --samples 5 --base-url ... --model ...` to measure one; watch
-`auto precision` and `flag MCC`.
+mechanism works; they are not a measure of any real model. Real models are scored below.
+
+**Small local models (CPU).** Qwen2.5-Instruct in 4-bit GGUF, served by llama.cpp's
+OpenAI-compatible server (`pip install "llama-cpp-python[server]"`,
+`python -m llama_cpp.server --model ...gguf`), at temperature 0, with 1 sample and up to 3 repair
+attempts. The scores come from `tools/llm_results.py` and are committed in `docs/eval/`. "auto"
+means patterns first, then the model. It is computed by replaying the model's saved answers
+through the same chain `--backend auto` uses.
+
+| translator | set | n | parse | precision | equivalence | decision MCC | flagged | auto precision |
+|---|---|---|---|---|---|---|---|---|
+| patterns | official | 108 | 1.00 | 0.53 | 0.32 | 0.48 | 0.00 | 0.53 |
+| qwen2.5-1.5b · model only | official | 108 | 1.00 | 0.17 | 0.04 | 0.15 | 0.17 | 0.20 |
+| qwen2.5-1.5b · patterns, then model | official | 108 | 1.00 | 0.47 | 0.32 | 0.43 | 0.06 | 0.50 |
+| qwen2.5-3b · model only | official | 108 | 1.00 | 0.17 | 0.04 | 0.35 | 0.00 | 0.17 |
+| qwen2.5-3b · patterns, then model | official | 108 | 1.00 | 0.44 | 0.32 | 0.52 | 0.00 | 0.44 |
+| patterns | wild | 12 | 1.00 | 0.75 | 0.33 | 0.41 | 0.25 | 1.00 |
+| qwen2.5-1.5b · model only | wild | 12 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| qwen2.5-1.5b · patterns, then model | wild | 12 | 1.00 | 0.75 | 0.33 | 0.41 | 0.25 | 1.00 |
+| qwen2.5-3b · model only | wild | 12 | 1.00 | 0.00 | 0.00 | 0.26 | 0.50 | 0.00 |
+| qwen2.5-3b · patterns, then model | wild | 12 | 1.00 | 0.75 | 0.33 | 0.41 | 0.25 | 1.00 |
+
+Both models give up on 102 of the 108 official rows, declining after failed repairs, and
+only 1 of the 6 rules each one writes is correct. The 3B model declines more accurately: its
+decision MCC is 0.35 against 0.15, and it never writes a rule for process advice. But its wrong
+rules invert logic ("do not assign R65.20 unless severe sepsis" became "if severe sepsis, block
+R65.20") or misuse forms (a 7th character on I25.2). Grounding cannot flag those, because every
+part is grounded. With the patterns in front, neither model adds a correct rule, and their wrong
+rules lower precision from 0.53 to 0.47 (1.5B) and 0.44 (3B). Small models are not enough for this task: the
+recommended setup is a larger model behind `--base-url` with `--samples 5` and human review. The
+numbers here only show what the loop does with a weak model: it declines rather than inventing
+rules, and grounding flags some of its wrong rules.
 
 ### More sentence forms: first-listed, 7th characters, relatedness
 
