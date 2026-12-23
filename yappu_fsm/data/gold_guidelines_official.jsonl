@@ -1,0 +1,108 @@
+{"section": "I.A.2", "english": "A code that needs a 7th character is invalid without it.", "ace": null, "why": "needs_language"}
+{"section": "I.A.3", "english": "Only codes, not categories or subcategories, are valid for reporting.", "ace": null, "why": "needs_ontology"}
+{"section": "I.A.4", "english": "The placeholder X must be used where a code requires it, or the code is invalid.", "ace": null, "why": "needs_language"}
+{"section": "I.A.9.b", "english": "Unspecified codes are for when the record lacks the detail needed for a more specific code.", "ace": null, "why": "not_a_rule"}
+{"section": "I.A.12.a", "english": "An Excludes1 note means the two codes should not be used together, unless the conditions are unrelated.", "ace": null, "why": "needs_ontology"}
+{"section": "I.A.12.b", "english": "An Excludes2 note means both codes may be used together when appropriate.", "ace": null, "why": "needs_ontology"}
+{"section": "I.A.13", "english": "In etiology/manifestation pairs, the underlying condition is sequenced first.", "ace": null, "why": "needs_ontology"}
+{"section": "I.A.13", "english": "Manifestation codes titled 'in diseases classified elsewhere' are never first-listed.", "ace": null, "why": "needs_language"}
+{"section": "I.A.14", "english": "The word 'and' in a code title may mean either 'and' or 'or'.", "ace": null, "why": "not_a_rule"}
+{"section": "I.A.15", "english": "'With' or 'in' presumes a causal link unless documentation says the conditions are unrelated.", "ace": null, "why": "needs_language"}
+{"section": "I.A.18", "english": "When a condition is documented without qualifiers such as acute or chronic, assign the default code.", "ace": null, "why": "needs_ontology"}
+{"section": "I.A.19", "english": "Code assignment depends on the provider's diagnostic statement, not the clinical criteria used.", "ace": null, "why": "not_a_rule"}
+{"section": "I.B.1", "english": "Find the term in the Index, then verify the code in the Tabular List.", "ace": null, "why": "not_a_rule"}
+{"section": "I.B.2", "english": "Report the highest number of characters and specificity documented.", "ace": null, "why": "not_a_rule"}
+{"section": "I.B.4", "english": "Symptom codes may be reported when no definitive diagnosis has been established.", "ace": null, "why": "needs_ontology"}
+{"section": "I.B.5", "english": "Signs and symptoms routinely associated with a disease are not coded separately.", "ace": null, "why": "needs_ontology"}
+{"section": "I.B.6", "english": "Symptoms not routinely associated with the disease are coded when present.", "ace": null, "why": "needs_ontology"}
+{"section": "I.B.7", "english": "'Use additional code' means add a secondary code if known.", "ace": null, "why": "needs_ontology"}
+{"section": "I.B.7", "english": "'Code first' means sequence the underlying condition first if known.", "ace": null, "why": "needs_ontology"}
+{"section": "I.B.8", "english": "If an acute and a chronic form have separate Index subentries at the same level, code both, acute first.", "ace": null, "why": "needs_ontology"}
+{"section": "I.B.9", "english": "Use a combination code alone when it fully captures the diagnosis.", "ace": null, "why": "needs_ontology"}
+{"section": "I.B.10", "english": "For sequelae, code the residual condition first and the sequela second.", "ace": null, "why": "needs_language"}
+{"section": "I.B.10", "english": "The acute-phase code is never used with the late effect.", "ace": null, "why": "needs_language"}
+{"section": "I.B.11", "english": "For an impending or threatened condition that did not occur, code the underlying condition.", "ace": null, "why": "needs_language"}
+{"section": "I.B.12", "english": "Each unique code is reported only once per encounter.", "ace": null, "why": "not_a_rule"}
+{"section": "I.B.13", "english": "For a bilateral condition without a bilateral code, assign both the left and the right code.", "ace": null, "why": "needs_ontology"}
+{"section": "I.B.14", "english": "Code assignment is based on the documentation of the patient's provider.", "ace": null, "why": "not_a_rule"}
+{"section": "I.B.16", "english": "A complication code requires provider-documented cause and effect between the care and the condition.", "ace": null, "why": "needs_language"}
+{"section": "I.B.17", "english": "A borderline diagnosis documented at discharge is coded as confirmed.", "ace": null, "why": "needs_language"}
+{"section": "I.B.18", "english": "Do not choose a specific code the record does not support.", "ace": null, "why": "not_a_rule"}
+{"section": "I.C.1.a.1", "english": "Code only confirmed cases of HIV disease.", "ace": "If the patient has an uncertain hiv-disease then the code B20 is not assigned.", "why": "rule"}
+{"section": "I.C.1.a.2(a)", "english": "If AIDS or HIV disease is documented, assign B20.", "ace": "If the patient has a hiv-disease then the code B20 is assigned.", "why": "rule"}
+{"section": "I.C.1.a.2(b)", "english": "For admission for an HIV-related condition, B20 is the principal diagnosis.", "ace": null, "why": "needs_language"}
+{"section": "I.C.1.a.2(c)", "english": "For admission for an unrelated condition, the unrelated condition is principal and B20 is secondary.", "ace": null, "why": "needs_language"}
+{"section": "I.C.1.a.2(e)", "english": "For asymptomatic HIV infection status, assign Z21.", "ace": "If the patient has a asymptomatic-hiv-infection then the code Z21 is assigned.", "why": "rule"}
+{"section": "I.C.1.a.2(g)", "english": "Never use Z21 for a patient with HIV disease coded B20.", "ace": "If the code B20 is assigned then the code Z21 is not assigned.", "why": "rule"}
+{"section": "I.C.1.a.2(i)", "english": "Asymptomatic HIV testing gets Z11.4.", "ace": null, "why": "needs_lexicon"}
+{"section": "I.C.1.c", "english": "Assign a Z16 resistance code after the infection code only when the infection code does not show resistance.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.1.d.1(a)", "english": "For sepsis with an unspecified organism, assign A41.9.", "ace": "If the patient has a sepsis then the code A41.9 is assigned.", "why": "rule"}
+{"section": "I.C.1.d.1(a)", "english": "Do not assign R65.20 unless severe sepsis is documented.", "ace": "If the patient does not have a severe-sepsis then the code R65.20 is not assigned.", "why": "rule"}
+{"section": "I.C.1.d.1(a)(ii)", "english": "Urosepsis is not synonymous with sepsis and the provider must be queried.", "ace": null, "why": "not_a_rule"}
+{"section": "I.C.1.d.2", "english": "For septic shock, sequence the systemic infection code first, then R65.21.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.1.d.2", "english": "Sequence A41.9 before R65.21.", "ace": "If the code A41.9 is assigned and the code R65.21 is assigned then the code A41.9 precedes the code R65.21.", "why": "rule"}
+{"section": "I.C.1.d.3", "english": "A code from R65.2 can never be the principal diagnosis.", "ace": null, "why": "needs_language"}
+{"section": "I.C.1.e.1(a)", "english": "For a combination MRSA code such as A41.02, do not add B95.62.", "ace": null, "why": "needs_lexicon"}
+{"section": "I.C.1.e.1(d)", "english": "For both MRSA colonization and infection during an admission, both codes may be assigned.", "ace": null, "why": "not_a_rule"}
+{"section": "I.C.1.f.1", "english": "For suspected, possible or probable Zika, code the symptoms instead of A92.5.", "ace": null, "why": "needs_lexicon"}
+{"section": "I.C.1.g.1(a)", "english": "Assign U07.1 only for confirmed COVID-19.", "ace": "If the patient has an uncertain covid then the code U07.1 is not assigned.", "why": "rule"}
+{"section": "I.C.1.g.1(b)", "english": "When COVID-19 is principal, U07.1 is sequenced first.", "ace": null, "why": "needs_language"}
+{"section": "I.C.1.g.1(f)", "english": "For COVID-19 screening, including preoperative testing, assign Z11.52.", "ace": null, "why": "needs_lexicon"}
+{"section": "I.C.1.g.1(h)", "english": "For an asymptomatic positive COVID test with no provider diagnosis, query the provider.", "ace": null, "why": "not_a_rule"}
+{"section": "I.C.1.g.1(m)", "english": "Do not assign U09.9 for manifestations of an active COVID-19 infection.", "ace": "If the code U07.1 is assigned then the code U09.9 is not assigned.", "why": "rule"}
+{"section": "I.C.2.a", "english": "If chemotherapy is the chief reason for the encounter, use a Z51 code first.", "ace": null, "why": "needs_language"}
+{"section": "I.C.2.c.1", "english": "Anemia from malignancy treated alone: malignancy first, then D63.0.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.2.d", "english": "An excised primary malignancy with no further treatment or evidence uses a Z85 code.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.2.d", "english": "A history of colon cancer is coded Z85.038.", "ace": "If the patient has a history of a colon-cancer then the code Z85.038 is assigned.", "why": "rule"}
+{"section": "I.C.2.g", "english": "Symptoms of a known malignancy cannot replace it as principal diagnosis.", "ace": null, "why": "needs_language"}
+{"section": "I.C.4.a", "english": "Assign as many codes from categories E08-E13 as needed to identify all of the associated conditions.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.4.a.1(b)", "english": "Type 2 diabetes in remission uses E11.A only with provider documentation.", "ace": null, "why": "needs_lexicon"}
+{"section": "I.C.4.a.2", "english": "If the type of diabetes mellitus is not documented, the default is type 2 diabetes.", "ace": null, "why": "needs_lexicon"}
+{"section": "I.C.4.a.3", "english": "Assign Z79.4 for long-term current use of insulin.", "ace": "If the patient has a long-term-insulin-use then the code Z79.4 is assigned.", "why": "rule"}
+{"section": "I.C.4.a.3", "english": "Don't assign Z79.4 when insulin is given temporarily to control glucose during an encounter.", "ace": null, "why": "needs_language"}
+{"section": "I.C.4.a.5", "english": "Pump underdose or overdose codes start with T85.6, followed by the matching insulin code.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.4.a.6(b)", "english": "Secondary diabetes codes are sequenced according to the tabular instructions for their cause.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.5.b.2", "english": "For one substance, code only the highest level documented: dependence over abuse over use.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.5.b.1", "english": "'In remission' for a substance disorder needs provider documentation.", "ace": null, "why": "not_a_rule"}
+{"section": "I.C.6.b.3", "english": "Unspecified postoperative pain defaults to the acute code.", "ace": null, "why": "needs_lexicon"}
+{"section": "I.C.9.a.1", "english": "Hypertension with heart failure goes to I11.0, with I50.9 added for the heart failure.", "ace": "If the patient has a hypertension and the patient has a heart-failure then the code I11.0 is assigned and the code I11.0 precedes the code I50.9.", "why": "rule"}
+{"section": "I.C.9.a.2", "english": "Hypertension with CKD goes to I12.9, with N18.9 for the stage.", "ace": "If the patient has a hypertension and the patient has a chronic-kidney-disease then the code I12.9 is assigned and the code I12.9 precedes the code N18.9.", "why": "rule"}
+{"section": "I.C.9.a.2", "english": "CKD should not be coded as hypertensive if the provider indicates the CKD is not related to the hypertension.", "ace": null, "why": "needs_language"}
+{"section": "I.C.9.a.3", "english": "Hypertension with both heart failure and CKD goes to I13.0, not I11.0 or I12.9.", "ace": "If the patient has a hypertension and the patient has a heart-failure and the patient has a chronic-kidney-disease then the code I13.0 is assigned and the code I11.0 is not assigned and the code I12.9 is not assigned.", "why": "rule"}
+{"section": "I.C.9.a.6", "english": "Secondary hypertension needs a code for the underlying cause plus an I15 code.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.9.a.7", "english": "Elevated blood pressure without a diagnosis of hypertension is coded R03.0.", "ace": "If the patient has a elevated-blood-pressure and the patient does not have a hypertension then the code R03.0 is assigned.", "why": "rule"}
+{"section": "I.C.9.a.10", "english": "Hypertensive urgency uses I16.0, plus the code for the underlying hypertension.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.9.a.12", "english": "A code for the specific type of existing hypertension is sequenced first, if known.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.9.e.1", "english": "I21 codes may be reported for up to four weeks after a myocardial infarction.", "ace": null, "why": "needs_language"}
+{"section": "I.C.9.e.1", "english": "An old myocardial infarction is coded I25.2.", "ace": "If the patient has a history of a myocardial-infarction then the code I25.2 is assigned.", "why": "rule"}
+{"section": "I.C.9.e.4", "english": "A new type 1 MI within four weeks of an initial one uses I22 with I21.", "ace": null, "why": "needs_language"}
+{"section": "I.C.9.e.5", "english": "Type 2 MI is coded to I21.A1, not I24.89.", "ace": null, "why": "needs_lexicon"}
+{"section": "I.C.10.a.1", "english": "An acute exacerbation is not equivalent to an infection superimposed on a chronic condition.", "ace": null, "why": "not_a_rule"}
+{"section": "I.C.10.c", "english": "Code only confirmed cases of influenza due to certain identified influenza viruses.", "ace": null, "why": "needs_lexicon"}
+{"section": "I.C.10.d.1", "english": "Do not assign an additional code from categories J12-J18 to identify the type of pneumonia.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.10.e", "english": "For lung injury due to vaping, assign only code U07.0.", "ace": "If the patient has a vaping-lung-injury then the code U07.0 is assigned.", "why": "rule"}
+{"section": "I.C.10.e", "english": "Cough and shortness of breath due to vaping are not coded separately when U07.0 is assigned.", "ace": "If the code U07.0 is assigned then the code R05.9 is not assigned and the code R06.02 is not assigned.", "why": "rule"}
+{"section": "I.C.12.a.4", "english": "A pressure ulcer documented as fully healed at admission gets no code.", "ace": null, "why": "needs_lexicon"}
+{"section": "I.C.12.a.6", "english": "If an ulcer progresses during an inpatient stay, code both the admission stage and the highest stage.", "ace": null, "why": "needs_language"}
+{"section": "I.C.13.d", "english": "Osteoporosis without a current fracture uses M81.", "ace": null, "why": "needs_lexicon"}
+{"section": "I.C.14.a.1", "english": "Assign N18.6 when ESRD is documented, even if a CKD stage is also documented.", "ace": "If the patient has a end-stage-renal-disease then the code N18.6 is assigned and the code N18.9 is not assigned.", "why": "rule"}
+{"section": "I.C.14.a.2", "english": "CKD after kidney transplant uses the N18 stage code plus Z94.0.", "ace": null, "why": "needs_lexicon"}
+{"section": "I.C.15.b.1", "english": "Routine normal prenatal visits use Z34 as first-listed.", "ace": null, "why": "needs_language"}
+{"section": "I.C.15.n.1", "english": "O80 is always principal for an uncomplicated full-term delivery.", "ace": null, "why": "needs_language"}
+{"section": "I.C.16", "english": "Z05 is for healthy newborns with no condition found after study; it is not for adults.", "ace": null, "why": "needs_language"}
+{"section": "I.C.18", "english": "Symptom codes are used only when no related definitive diagnosis is established.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.18", "english": "When a symptom code is reported with a definitive diagnosis code, the diagnosis code comes first.", "ace": "If a code C is assigned and the code C is a symptom code and a code D is assigned and the code D is a diagnosis code then the code D precedes the code C.", "why": "rule"}
+{"section": "I.C.18", "english": "Combination codes that include a symptom are not paired with a separate code for that symptom.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.18", "english": "R29.6 for a recent fall and Z91.81 for a history of falling may be used together.", "ace": null, "why": "not_a_rule"}
+{"section": "I.C.21", "english": "History codes are for past conditions that no longer exist but may recur.", "ace": null, "why": "not_a_rule"}
+{"section": "I.C.21", "english": "Observation codes are used only when a suspected condition is ruled out.", "ace": null, "why": "needs_language"}
+{"section": "I.C.21", "english": "Z37 goes on maternal delivery records only, never on newborn records.", "ace": null, "why": "needs_language"}
+{"section": "II", "english": "The principal diagnosis is the condition established after study as chiefly responsible for the admission.", "ace": null, "why": "not_a_rule"}
+{"section": "II.A", "english": "Symptom codes are not principal when a related definitive diagnosis exists.", "ace": null, "why": "needs_language"}
+{"section": "II.C", "english": "For interrelated conditions, either may be sequenced first unless the circumstances indicate otherwise.", "ace": null, "why": "not_a_rule"}
+{"section": "II.H", "english": "Uncertain diagnoses such as probable or suspected are coded as established for inpatient admissions.", "ace": "If the encounter is an inpatient-encounter and the patient has an uncertain diagnosis X then the candidate code of X is assigned.", "why": "rule"}
+{"section": "III.B", "english": "Abnormal findings are not coded unless the provider documents their clinical significance.", "ace": null, "why": "needs_language"}
+{"section": "III.C", "english": "Resolved prior conditions are generally not coded.", "ace": null, "why": "needs_language"}
+{"section": "IV.A.2", "english": "Begin code searches in the Alphabetic Index, never in the Tabular List.", "ace": null, "why": "not_a_rule"}
+{"section": "IV.H", "english": "Outpatient coding does not use the inpatient rule for uncertain diagnoses.", "ace": null, "why": "not_a_rule"}
+{"section": "IV.D", "english": "Codes for signs and symptoms are acceptable for outpatient reporting when no diagnosis is confirmed.", "ace": null, "why": "not_a_rule"}

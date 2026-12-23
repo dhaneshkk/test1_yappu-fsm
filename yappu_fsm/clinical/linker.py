@@ -87,6 +87,34 @@ class ClinicalLinker:
         (r"\bOU\b", "bilateral eyes", True),
     ]
 
+    # Word forms and lay or alternative names -> lexicon terms (ICD-10-CM Alphabetic Index
+    # "see" entries where one exists: Smoker -> Dependence, nicotine; AIDS -> B20). Applied after
+    # the abbreviations; "former"/"never" forms come before the bare word.
+    SYNONYMS: List[Tuple[str, str, bool]] = [
+        (r"\btype (?:2|ii) diabetics?\b", "type 2 diabetes", False),
+        (r"\btype (?:1|i) diabetics?\b", "type 1 diabetes", False),
+        (r"\btype ii diabetes\b", "type 2 diabetes", False),
+        (r"\btype i diabetes\b", "type 1 diabetes", False),
+        (r"\bhigh blood pressure\b", "hypertension", False),
+        (r"\bheart attacks?\b", "myocardial infarction", False),
+        (r"\bchronic renal (?:disease|insufficiency)\b", "chronic kidney disease", False),
+        (r"\bend[- ]stage (?:renal|kidney) disease\b", "end stage renal disease", False),
+        (r"\besrd\b", "end stage renal disease", False),
+        (r"\b(?:former|ex-?|past) smokers?\b", "history of nicotine dependence", False),
+        (r"\bnever[- ]smokers?\b", "no nicotine dependence", False),
+        (r"(?<!non-)(?<!non )\bsmokers?\b", "nicotine dependence", False),
+        (r"\bgastro-?esophageal reflux disease\b", "gerd", False),
+        (r"\bacid reflux\b", "gerd", False),
+        (r"\burinary infection\b", "urinary tract infection", False),
+        (r"\bobese\b", "obesity", False),
+        (r"\bcovid-?19\b", "covid", False),
+        (r"\blong[- ]term (?:\(current\) )?(?:use of )?insulin(?: use)?\b", "long term insulin use", False),
+        (r"\bAIDS\b", "hiv disease", True),
+        (r"\b(?:e-cigarette,? or )?vaping[- ]associated lung injury\b", "vaping lung injury", False),
+        (r"\blung injury due to vaping\b", "vaping lung injury", False),
+        (r"\bEVALI\b", "vaping lung injury", True),
+    ]
+
     LATERALITY: Dict[str, List[str]] = {
         "BILATERAL": [r"\bbilateral eyes\b", r"\bboth eyes\b", r"\bbilateral\b", r"\bboth\b"],
         "RIGHT": [r"\bright eye\b", r"\bright-sided\b", r"\bright\b"],
@@ -190,7 +218,7 @@ class ClinicalLinker:
 
     # ------------------------------------------------------------------ text
     def expand_abbreviations(self, text: str) -> str:
-        for pat, rep, cs in self.ABBREVIATIONS:
+        for pat, rep, cs in self.ABBREVIATIONS + self.SYNONYMS:
             text = re.sub(pat, rep, text, flags=0 if cs else re.IGNORECASE)
         return text
 

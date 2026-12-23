@@ -136,6 +136,12 @@ allowed codes: M17.12, E11.3291, I10
 * **Abbreviations:** ambiguous ones (CAP, OD, OS, OU, MI) are case-sensitive, so "knee cap"
   is not pneumonia.
 
+Synonyms and word forms (`ClinicalLinker.SYNONYMS`) are mapped to lexicon terms after the
+abbreviations, following the Alphabetic Index "see" entries where there is one: type 2
+diabetic → type 2 diabetes, heart attack → myocardial infarction, former smoker → history of
+nicotine dependence, smoker → nicotine dependence (non-smoker is left alone), AIDS → HIV
+disease, ESRD, COVID-19, EVALI.
+
 ### Evaluation (MCC)
 
 ```bash
@@ -276,8 +282,9 @@ How it works (`yappu_fsm/rules/translate.py`):
   decline, so use a chat backend when declining matters.
 * **Grounding check.** Every code in a valid rule must be written in the guideline or be a
   lexicon code of a concept the linker found there, and every concept must have been found.
-  Otherwise the rule is flagged: this catches invented codes and concepts. It cannot catch a
-  wrong relation between grounded parts.
+  The reverse also holds: a code the guideline mentions but the rule leaves out is flagged
+  (a dropped clause, such as "... and N18.9 follows it"). This catches invented codes and
+  concepts. It cannot catch a wrong relation between grounded parts.
 * **Voting** (`--samples 5 --temperature 0.7`). The translate-and-repair loop runs several
   times and the answers vote. Answers are compared by their compiled Datalog, so two wordings
   of the same rule agree, and a DECLINE also counts as a vote. On a tie, declining wins.
@@ -295,7 +302,37 @@ when the output compiles to the same Datalog clauses as the gold rule.
 |---|---|---|---|---|---|
 | `gold_guidelines.jsonl` (dev) | 25 | 1.00 | 1.00 | 1.00 | 1.00 |
 | `gold_guidelines_heldout.jsonl` | 16 | 1.00 | 1.00 | 1.00 | 1.00 |
-| `gold_guidelines_wild.jsonl` (varied phrasing, not tuned) | 12 | 1.00 | 1.00 | 0.22 | 0.26 |
+| `gold_guidelines_wild.jsonl` (varied phrasing, not tuned) | 12 | 1.00 | 0.75 | 0.33 | 0.41 |
+| `gold_guidelines_official.jsonl` (FY2027 Official Guidelines) | 108 | 1.00 | 0.53 | 0.38 | 0.55 |
+
+**Official set.** It has 108 statements from the ICD-10-CM Official Guidelines for Coding and
+Reporting, FY2027 (CDC/NCHS, public domain), covering sections I.A, I.B, I.C.1–I.C.21, II, III
+and IV. Each statement is a short paraphrase with its section number. Every row is labelled by
+hand as either a gold rule or the reason no rule can be written yet:
+
+| label | n | meaning |
+|---|---|---|
+| `rule` | 21 | expressible now (instantiated on the demo lexicon's codes) |
+| `needs_ontology` | 27 | needs the Tabular List: code families, Excludes1/2, code first / use additional code, "routinely associated" |
+| `needs_language` | 28 | needs constructs the language lacks: principal diagnosis, 7th characters and sequela, time windows, relatedness, age |
+| `needs_lexicon` | 12 | needs concepts the demo lexicon lacks (Zika, MRSA, osteoporosis, ...) |
+| `not_a_rule` | 20 | process or documentation advice ("query the provider", "begin in the Index") |
+
+`yappu ace eval -v` prints the same breakdown for any backend. On the official set, the
+patterns wrote 15 rules. 8 match the gold rule; 7 are wrong and none of them is flagged. The
+wrong rules use only grounded parts but lose a restriction, such as "only for confirmed",
+"screening", "old", "even if a stage is also documented", or "plus the underlying code". Real
+guideline prose is where the patterns are weakest, and grounding cannot catch a lost
+restriction. Run patterns without review only on phrasing like the dev set. For real guidelines,
+use the chat backend with voting and review every rule.
+
+Two bugs in the patterns were fixed after the first run on this set, so the numbers above are
+the second run. Concepts mentioned twice ("AIDS or HIV disease") were repeated in the rule, and
+clinical negation ("without a diagnosis of hypertension") was ignored. Conditions now follow each
+concept's NegEx/ConText assertion (has / does not have / history / family history), with coding
+instructions such as "do not code X" taken out first so that only clinical negation counts.
+Before the fixes, precision was 0.40 and equivalence 0.29. No pattern was written for a specific
+row.
 
 The held-out set was written after the patterns, by the same author, so it overstates coverage.
 The wild set is the honest number: the patterns rarely produce a wrong rule, but they miss most

@@ -292,7 +292,8 @@ def entity_codes(lexicon: Dict[str, dict], entity: str) -> Set[str]:
 
 
 def ground(cand: Candidate, hints: dict, lexicon: Dict[str, dict]) -> Candidate:
-    """Flag a valid rule whose codes or concepts cannot be traced to the guideline.
+    """Flag a valid rule whose codes or concepts cannot be traced to the guideline, or that
+    leaves out a code the guideline mentions (a dropped clause, e.g. "... and N18.9 follows it").
 
     A code is grounded if it is written in the guideline or is a lexicon code of a concept the
     linker found in it. A concept is grounded if the linker found it. Rules with only variables
@@ -314,6 +315,9 @@ def ground(cand: Candidate, hints: dict, lexicon: Dict[str, dict]) -> Candidate:
         cand.flags.append("code(s) not in the guideline or its concepts: " + ", ".join(bad_codes))
     if bad_concepts:
         cand.flags.append("concept(s) not found in the guideline: " + ", ".join(bad_concepts))
+    unused = sorted(set(hints["codes"]) - set(used_codes))
+    if unused:
+        cand.flags.append("guideline mentions code(s) the rule does not use: " + ", ".join(unused))
     return cand
 
 
@@ -341,9 +345,16 @@ def normalize(sentence: str, linker) -> dict:
     text = linker.expand_abbreviations(sentence)
     low = text.lower()
     toks = linker._tokens(low)
-    concepts = [e["entry"]["canonical"] for e in linker.match_entities(toks)]
-    codes = re.findall(r"\b[A-Z][0-9][0-9A-Z](?:\.[0-9A-Z]{1,4})?\b", text)
-    return {"text": text, "lower": low, "concepts": concepts, "codes": codes,
+    concepts = list(dict.fromkeys(e["entry"]["canonical"] for e in linker.match_entities(toks)))
+    codes = list(dict.fromkeys(re.findall(r"\b[A-Z][0-9][0-9A-Z](?:\.[0-9A-Z]{1,4})?\b", text)))
+    # Clinical assertion of each concept (NegEx/ConText). Coding instructions ("do not code X")
+    # are neutralised first so that only clinical negation ("without hypertension") counts.
+    clinical = re.sub(r"\b(?:do not|don't|never|not|cannot|should not)\s+(?:be\s+)?"
+                      r"(?:code|coded|assign|assigned|report|reported|use|used)\b", "skip", low)
+    assertion: Dict[str, str] = {}
+    for f in linker.process(clinical):
+        assertion.setdefault(f.entity, f.assertion)
+    return {"text": text, "lower": low, "concepts": concepts, "codes": codes, "assertion": assertion,
             "inpatient": bool(re.search(r"\binpatient|admitted|admission\b", low)),
             "outpatient": bool(re.search(r"\boutpatient|office|clinic visit\b", low)),
             "uncertain": bool(re.search(r"\b(uncertain|probable|suspected|possible|likely|rule[- ]out|questionable)\b", low)),
@@ -363,6 +374,13 @@ class PatternTranslator:
     def __init__(self, linker, lexicon: Dict[str, dict]):
         self.linker, self.lexicon = linker, lexicon
         self.concepts = list(lexicon)
+
+    @staticmethod
+    def _cond(n: dict, entity: str) -> Optional[str]:
+        h = entity.replace(" ", "-")
+        return {"PRESENT": f"the patient has a {h}", "NEGATED": f"the patient does not have a {h}",
+                "HISTORICAL": f"the patient has a history of a {h}",
+                "FAMILY_HISTORY": f"a relative of the patient has a {h}"}.get(n["assertion"].get(entity, "PRESENT"))
 
     def _code_of(self, entity: str) -> Optional[str]:
         return default_code(self.lexicon, entity)
@@ -406,8 +424,13 @@ class PatternTranslator:
             ks_, kd = self._code_of(sym), self._code_of(dx)
             if ks_ and kd:
                 return f"If the code {kd} is assigned then the code {ks_} is not assigned.", None
-        # combination: two concepts + code, optionally "instead of K2" and "followed by K3"
+        # combination: two concepts + code, optionally "instead of K2" and "followed by K3".
+        # Each concept's condition follows its clinical assertion: "with X" -> has, "without X"
+        # -> does not have; an uncertain concept is left to a person or a model.
         if len(hy) >= 2 and ks and re.search(r"\b(use|assign|code|report|coded as|is coded|combination)\b", low):
+            conds = [self._cond(n, cs[0]), self._cond(n, cs[1])]
+            if None in conds:
+                return None, "a concept is uncertain or hypothetical; patterns only handle plain statements"
             parts = [f"the code {ks[0]} is assigned"]
             rest = ks[1:]
             inst = re.search(r"\b(?i:instead of|rather than|not)\s+([A-Z][0-9][0-9A-Z.]*)", n["text"])
@@ -417,7 +440,7 @@ class PatternTranslator:
             seq = re.search(r"\b(?i:followed by|then|plus|and an additional code|use additional code)\s+([A-Z][0-9][0-9A-Z.]*)", n["text"])
             if seq and seq.group(1).rstrip(".") in rest:
                 parts.append(f"the code {ks[0]} precedes the code {seq.group(1).rstrip('.')}")
-            return (f"If the patient has a {hy[0]} and the patient has a {hy[1]} then " + " and ".join(parts) + "."), None
+            return (f"If {conds[0]} and {conds[1]} then " + " and ".join(parts) + "."), None
         # history / family history of a concept -> code
         if len(hy) == 1 and len(ks) == 1:
             if re.search(r"family history|relative|mother|father|sibling", low):
@@ -631,10 +654,17 @@ def evaluate_translator(translator, gold_path, concepts: Iterable[str]) -> dict:
         dec_p.append(str(cand.status == "ok"))
         cor_t.append(str(gold_rule is not None))
         cor_p.append(str(same))
-        details.append({"english": row["english"], "status": cand.status, "ace": cand.ace,
+        details.append({"english": row["english"], "status": cand.status, "ace": cand.ace, "why": row.get("why"),
                         "equivalent": same, "reason": cand.reason, "errors": cand.errors,
                         "flags": cand.flags, "agreement": cand.agreement})
-    return {"n": len(rows), "parse_rate": round(valid / produced, 4) if produced else 0.0,
+    by_why: Dict[str, Dict[str, int]] = {}
+    for d in details:
+        if d["why"]:
+            b = by_why.setdefault(d["why"], {"n": 0, "ok": 0, "equivalent": 0})
+            b["n"] += 1
+            b["ok"] += d["status"] == "ok"
+            b["equivalent"] += d["equivalent"]
+    return {"n": len(rows), "by_why": by_why, "parse_rate": round(valid / produced, 4) if produced else 0.0,
             "precision": round(equiv / valid, 4) if valid else 0.0,
             "equivalence": round(equiv / translatable, 4) if translatable else 0.0,
             "decision_mcc": round(mcc(dec_t, dec_p), 4), "correct_mcc": round(mcc(cor_t, cor_p), 4),
@@ -890,16 +920,19 @@ def make_translator(lexicon: Dict[str, dict], backend: str = "pattern", base_url
 
 
 class ChainTranslator:
-    """Try translators in order; the first valid rule wins, otherwise the last answer stands."""
+    """Try translators in order; the first valid, unflagged rule wins. If every valid rule is
+    flagged, the first one is returned (still flagged); otherwise the last answer stands."""
 
     def __init__(self, translators):
         self.translators = translators
         self.name = "+".join(t.name for t in translators)
 
     def translate(self, sentence: str) -> Candidate:
-        cand = None
+        cand, flagged = None, None
         for t in self.translators:
             cand = t.translate(sentence)
-            if cand.status == "ok":
+            if cand.status == "ok" and not cand.needs_review:
                 return cand
-        return cand
+            if cand.status == "ok" and flagged is None:
+                flagged = cand
+        return flagged or cand
