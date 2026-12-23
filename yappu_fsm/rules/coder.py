@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from ..clinical.linker import ClinicalLinker, Finding
 from .ace import AceRule, compile_rules, parse_rules
@@ -77,23 +77,50 @@ class RuleCoder:
             for r in tabular_rules():
                 self.program.add(r)
         self.rules_by_id = {r.rid: r for r in self.program.rules}
-        # every code the system can mention gets a kind/3 fact
-        known = {c for v in self.linker.lexicon.values() for x in v.values() for c in ([x] if isinstance(x, str) else x)}
+        # Code facts (kind/3, in_family/3 and, with the ontology, excl1/4 and seq/4) are computed per
+        # note for the codes that note can produce plus the codes the rules mention, so a lexicon
+        # with tens of thousands of codes (the Alphabetic Index) costs nothing up front.
+        self.families = {lit.args[2] for r in self.program.rules for lit in r.body
+                         if lit.pred == "in_family" and isinstance(lit.args[2], str)}
+        rule_codes = set()
         for r in self.program.rules:
             for lit in [r.head] + r.body:
                 args = lit.args[1:2] if lit.pred == "in_family" else lit.args     # a family is not a code
-                known |= {a for a in args if isinstance(a, str) and re.match(r"^[A-Z][0-9][0-9A-Z]", a)}
-        kind = (lambda c: ontology.kind(c) if c in ontology else code_kind(c)) if ontology is not None else code_kind
-        self.known_codes = sorted(known)
-        self.kind_facts: List[Fact] = [("kind", PATIENT, c, kind(c)) for c in self.known_codes]
-        families = {lit.args[2] for r in self.program.rules for lit in r.body
-                    if lit.pred == "in_family" and isinstance(lit.args[2], str)}
-        known -= families - {c for c in known if any(c == x for v in self.linker.lexicon.values() for x in v.values())}
-        member = (lambda c, f: ontology.in_family(c, f)) if ontology is not None else (lambda c, f: c.startswith(f))
-        self.kind_facts += [("in_family", PATIENT, c, f) for c in self.known_codes for f in sorted(families)
-                            if member(c, f) and c != f]
-        if ontology is not None:
-            self.kind_facts += ontology.facts(self.known_codes, PATIENT)
+                rule_codes |= {a for a in args if isinstance(a, str) and re.match(r"^[A-Z][0-9][0-9A-Z]", a)}
+        self.rule_codes = sorted(rule_codes - self.families)
+        self._kind = (lambda c: ontology.kind(c) if c in ontology else code_kind(c)) if ontology is not None else code_kind
+        self._member = (lambda c, f: ontology.in_family(c, f)) if ontology is not None else (lambda c, f: c.startswith(f))
+        self._code_fact_cache: Dict[str, List[Fact]] = {}
+        self._static_facts = self._per_code_facts(self.rule_codes) + \
+            (ontology.facts(self.rule_codes, PATIENT) if ontology is not None else [])
+
+    def _per_code_facts(self, codes) -> List[Fact]:
+        out: List[Fact] = []
+        for c in codes:
+            hit = self._code_fact_cache.get(c)
+            if hit is None:
+                hit = [("kind", PATIENT, c, self._kind(c))] + \
+                      [("in_family", PATIENT, c, f) for f in sorted(self.families) if c != f and self._member(c, f)]
+                self._code_fact_cache[c] = hit
+            out += hit
+        return out
+
+    def lexicon_codes(self) -> List[str]:
+        return sorted({c for v in self.linker.lexicon.values() for x in v.values()
+                       for c in ([x] if isinstance(x, str) else x)})
+
+    def code_facts(self, codes: Iterable[str]) -> List[Fact]:
+        """kind / in_family / Tabular facts for these codes together with the rules' codes."""
+        new = sorted(set(codes) - set(self.rule_codes))
+        out = list(self._static_facts) + self._per_code_facts(new)
+        if self.ontology is not None and new:
+            out += self.ontology.facts(set(new) | set(self.rule_codes), PATIENT, base=self.rule_codes)
+        return out
+
+    @property
+    def kind_facts(self) -> List[Fact]:
+        """All code facts for every lexicon code (small lexicons; used by tools and the tutorial)."""
+        return self.code_facts(self.lexicon_codes())
 
     def _candidates(self, f: Finding) -> List[str]:
         cmap = self.linker.lexicon.get(f.entity, {})
@@ -111,8 +138,9 @@ class RuleCoder:
                 facts.append(("candidate", PATIENT, c, code))
             for code in f.codes:                     # codes the linker assigned directly
                 facts.append(("code", PATIENT, code))
+        note_codes = {f[3] for f in facts if f[0] == "candidate"} | {f[2] for f in facts if f[0] == "code"}
         seen, out = set(), []
-        for x in facts + getattr(self, "kind_facts", []):
+        for x in facts + self.code_facts(note_codes):
             if x not in seen:
                 seen.add(x)
                 out.append(x)

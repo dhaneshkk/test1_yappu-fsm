@@ -240,32 +240,55 @@ class Tabular:
     def matches(self, code: str, text: str) -> bool:
         return any(in_range(code, lo, hi) for lo, hi in refs(text))
 
-    def excludes1_pairs(self, universe: Iterable[str]) -> List[Tuple[str, str, str]]:
-        """``(a, b, note)``: a carries an Excludes1 note that covers b (both in the universe)."""
+    def _noted(self, code: str, kind: str) -> List[Tuple[str, str, List[Tuple[str, str]]]]:
+        """Cached ``(owner, text, refs)`` of the code's inherited notes of one kind."""
+        cache = self.__dict__.setdefault("_note_cache", {})
+        key = (code, kind)
+        if key not in cache:
+            cache[key] = [(o, t, refs(t)) for o, t in self.notes(code, kind)] if code in self else []
+        return cache[key]
+
+    @staticmethod
+    def _hit(code: str, rs) -> bool:
+        return any(in_range(code, lo, hi) for lo, hi in rs)
+
+    def excludes1_pairs(self, universe: Iterable[str], right: Optional[Iterable[str]] = None) -> List[Tuple[str, str, str]]:
+        """``(a, b, note)``: a carries an Excludes1 note that covers b. With ``right``, a ranges
+        over ``universe`` and b over ``right`` (for incremental, per-note facts)."""
         u = sorted(set(universe))
+        r = u if right is None else sorted(set(right))
         out = []
         for a in u:
-            for owner, text in self.notes(a, "excludes1"):
-                for b in u:
-                    if b != a and not self.in_family(b, owner) and self.matches(b, text):
+            for owner, text, rs in self._noted(a, "excludes1"):
+                for b in r:
+                    if b != a and self._hit(b, rs) and not self.in_family(b, owner):
                         out.append((a, b, f"Excludes1 at {owner}: {text}"))
         return out
 
-    def sequence_pairs(self, universe: Iterable[str]) -> List[Tuple[str, str, str]]:
+    def sequence_pairs(self, universe: Iterable[str], right: Optional[Iterable[str]] = None) -> List[Tuple[str, str, str]]:
         """``(first, second, note)`` from Use additional code (at first) and Code first (at second)."""
         u = sorted(set(universe))
+        r = u if right is None else sorted(set(right))
         out = []
         for a in u:
-            for owner, text in self.notes(a, "useAdditionalCode"):
-                out += [(a, b, f"Use additional code at {owner}: {text}") for b in u if b != a and self.matches(b, text)]
-            for owner, text in self.notes(a, "codeFirst"):
-                out += [(b, a, f"Code first at {owner}: {text}") for b in u if b != a and self.matches(b, text)]
+            for owner, text, rs in self._noted(a, "useAdditionalCode"):
+                out += [(a, b, f"Use additional code at {owner}: {text}") for b in r if b != a and self._hit(b, rs)]
+            for owner, text, rs in self._noted(a, "codeFirst"):
+                out += [(b, a, f"Code first at {owner}: {text}") for b in r if b != a and self._hit(b, rs)]
         return out
 
-    def facts(self, universe: Iterable[str], patient: str = "patient") -> List[tuple]:
-        u = list(universe)
-        f = [("excl1", patient, a, b, n) for a, b, n in self.excludes1_pairs(u)]
-        f += [("seq", patient, a, b, n) for a, b, n in self.sequence_pairs(u)]
+    def facts(self, universe: Iterable[str], patient: str = "patient", base: Iterable[str] = ()) -> List[tuple]:
+        """Facts among ``universe``. If ``base`` is given, only pairs that involve at least one code
+        outside ``base`` (the pairs within ``base`` are assumed to be computed already)."""
+        u, b = set(universe), set(base)
+        if not b:
+            pairs_e, pairs_s = self.excludes1_pairs(u), self.sequence_pairs(u)
+        else:
+            new = u - b
+            pairs_e = self.excludes1_pairs(new, u) + self.excludes1_pairs(u - new, new)
+            pairs_s = self.sequence_pairs(new, u) + self.sequence_pairs(u - new, new)
+        f = [("excl1", patient, a, c, n) for a, c, n in dict.fromkeys(pairs_e)]
+        f += [("seq", patient, a, c, n) for a, c, n in dict.fromkeys(pairs_s)]
         return f
 
     def show(self, code: str) -> str:
@@ -318,7 +341,12 @@ def fetch(year: int = DEFAULT_YEAR, dest: Optional[Path] = None, url: Optional[s
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         name = next(n for n in z.namelist() if "tabular" in n.lower() and n.endswith(".xml"))
         tab = Tabular.from_xml(io.BytesIO(z.read(name)))
-    tab.save(dest)
+        tab.save(dest)
+        idx = [n for n in z.namelist() if re.search(r"(?<!e)index-\d{4}\.xml$", n)]
+        if idx:                                         # the Alphabetic Index ships in the same zip
+            from .index import build_lexicon, parse_index, save_lexicon
+            lex = build_lexicon(parse_index(io.BytesIO(z.read(idx[0]))), tab)
+            save_lexicon(lex, dest.parent / f"icd10cm-index-lexicon-{year}.json.gz")
     return dest
 
 

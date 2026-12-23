@@ -26,9 +26,17 @@ def cmd_validate(a):
     return 0 if rep.valid else 1
 
 
-def _linker(path, setting="outpatient"):
+def _linker(path, setting="outpatient", index=False):
+    """index=True: curated lexicon + the lexicon built from the ICD-10-CM Alphabetic Index."""
     from .clinical import ClinicalLinker, load_lexicon
-    return ClinicalLinker(load_lexicon(path or data_path("icd10cm_example_lexicon.json")), setting=setting)
+    lex = load_lexicon(path or data_path("icd10cm_example_lexicon.json"))
+    if index:
+        from .ontology.index import index_linker, load_default_index
+        idx = load_default_index()
+        if idx is None:
+            raise SystemExit("no Index lexicon found: run `yappu ontology fetch`")
+        return index_linker(lex, idx.entries, setting=setting)
+    return ClinicalLinker(lex, setting=setting)
 
 
 def _ontology(arg):
@@ -42,9 +50,19 @@ def _ontology(arg):
     return tab
 
 
-def _coder(lexicon, rules, backend="datalog", ontology=None):
+def _coder(lexicon, rules, backend="datalog", ontology=None, index=False):
     from .rules import RuleCoder
     rules = data_path("icd10cm_rules.ace") if rules in (None, "default") else rules
+    if index:
+        from pathlib import Path as _P
+        from .ontology.index import combination_rules, load_default_index, merge
+        from .clinical import load_lexicon
+        idx = load_default_index()
+        tab = ontology or _ontology("default")
+        cur = load_lexicon(lexicon or data_path("icd10cm_example_lexicon.json"))
+        text = _P(rules).read_text(encoding="utf-8") if _P(str(rules)).exists() else rules
+        text += "\n" + "\n".join(combination_rules(idx.combinations, merge(cur, idx.entries), tab))
+        return RuleCoder(_linker(lexicon, index=True), text, ontology=ontology)
     if backend == "asp":
         if ontology is not None:
             raise SystemExit("--ontology is supported by the Datalog backend only")
@@ -60,7 +78,7 @@ def cmd_code(a):
     if a.ontology is not None and a.rules is None:
         a.rules = "default"
     if a.rules is not None:
-        coder = _coder(a.lexicon, a.rules, "asp" if a.alternatives else a.backend, _ontology(a.ontology))
+        coder = _coder(a.lexicon, a.rules, "asp" if a.alternatives else a.backend, _ontology(a.ontology), a.index)
         res = coder.code(text, a.setting)
         alts = coder.alternatives(text, a.setting) if a.alternatives else None
         if a.json:
@@ -76,7 +94,7 @@ def cmd_code(a):
                 for i, c in enumerate(alts, 1):
                     print(f"  {i}. {', '.join(c) or '(none)'}")
         return
-    L = _linker(a.lexicon, a.setting)
+    L = _linker(a.lexicon, a.setting, a.index)
     findings = L.process(text)
     if a.json:
         print(json.dumps([f.to_dict() for f in findings], ensure_ascii=False, indent=2))
@@ -202,6 +220,11 @@ def cmd_ontology(a):
         t = Tabular.load(p)
         print(f"FY{t.year} Tabular List: {len(t.nodes)} nodes, "
               f"{sum(t.billable(c) for c in t.nodes)} billable codes without 7th character -> {p}")
+        from .ontology.index import default_index_path, load_lexicon_file
+        ip = default_index_path(a.year)
+        if ip.exists():
+            il = load_lexicon_file(ip)
+            print(f"Alphabetic Index lexicon: {len(il.entries)} entries, {len(il.combinations)} 'with' combinations -> {ip}")
         return 0
     tab = _ontology(a.path or "default")
     note = "" if a.path or default_path().exists() else "  (bundled demo subset; run `yappu ontology fetch` for all codes)"
@@ -215,6 +238,17 @@ def cmd_ontology(a):
         probs = check_lexicon(tab, lex)
         print("\n".join(probs) or f"all lexicon codes are billable FY{tab.year} codes" + note)
         return 1 if probs else 0
+    if a.action == "lookup":
+        from .ontology.index import index_linker, load_default_index
+        idx = load_default_index()
+        if idx is None:
+            raise SystemExit("no Index lexicon found: run `yappu ontology fetch`")
+        L = index_linker(lex, idx.entries)
+        for phrase in a.codes:
+            fs = L.process(phrase)
+            print(f"{phrase}: " + ("; ".join(f"{f.entity} -> {','.join(f.codes) or '(no code: ' + f.assertion.lower() + ')'}"
+                                            for f in fs) or "no entry"))
+        return 0
     if a.action == "synonyms":
         from .ontology import synonym_suggestions
         from .clinical import ClinicalLinker
@@ -262,6 +296,9 @@ def main(argv=None):
                    help="ASP: list every valid code set when Excludes1 conflicts occur (implies --rules --backend asp)")
     s.add_argument("--rules", nargs="?", const="default",
                    help="apply controlled-English coding rules (default rule set, or a .ace file)")
+    s.add_argument("--index", action="store_true",
+                   help="add the lexicon built from the ICD-10-CM Alphabetic Index (and, with --rules, its "
+                        "'with' combinations as rules); needs `yappu ontology fetch`")
     s.add_argument("--ontology", nargs="?", const="default",
                    help="add ICD-10-CM Tabular List facts (Excludes1, code first / use additional code, "
                         "families, chapter kinds); implies --rules. PATH or the default cache")
@@ -320,9 +357,9 @@ def main(argv=None):
     s.add_argument("--limit", type=int, default=25)
     s.set_defaults(fn=cmd_ace)
     s = sub.add_parser("ontology", help="ICD-10-CM Tabular List: fetch from CDC, show codes, check the lexicon")
-    s.add_argument("action", choices=["fetch", "show", "check", "facts", "synonyms"],
+    s.add_argument("action", choices=["fetch", "show", "check", "facts", "synonyms", "lookup"],
                    help="synonyms: Tabular inclusion terms the linker does not yet map to the lexicon entry")
-    s.add_argument("codes", nargs="*", help="codes for show")
+    s.add_argument("codes", nargs="*", help="codes for show; phrases for lookup")
     s.add_argument("--path", help="Tabular XML, CDC zip or JSON cache (default: cache, else bundled subset)")
     s.add_argument("--year", type=int, default=2027)
     s.add_argument("--dest", help="fetch: where to write the JSON cache")

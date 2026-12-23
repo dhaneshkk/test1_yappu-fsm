@@ -404,6 +404,58 @@ Not covered yet: Excludes2 and Code also (loaded but unused), the Alphabetic Ind
 entries, default codes), and the browser tutorial's rule engine (it has no family condition or
 Tabular facts). The ASP backend does not take `--ontology`.
 
+### Lexicon from the Alphabetic Index (`--index`)
+
+`yappu ontology fetch` also builds a linker lexicon from the ICD-10-CM Alphabetic Index in the same
+CDC zip: 188,129 phrases, about 15 s. `yappu_fsm/ontology/index.py` explains the conversion:
+
+* **Phrases.** Modifiers go in front of the main term: "Disease, kidney, chronic" becomes
+  "chronic kidney disease". The builder also handles alternatives ("Infarct, infarction",
+  "atrial or auricular"), eponyms ("Hanot's cirrhosis or disease"), parentheses in titles
+  ("urinary (tract)"), the other word order, and the "X of Y" form.
+* **Codes.** Every code is checked against the Tabular List. An incomplete code ("M25.56-")
+  becomes a right / left / bilateral / unspecified map when its children are named that way.
+  Codes that need a 7th character are left out (9,489), because they need the encounter type.
+* **Synonyms, history and combinations.** "see" entries become synonyms ("smoker" takes the
+  code of "Dependence, drug, nicotine"). "History, personal/family" adds HISTORICAL_ and
+  FAMILY_HISTORY_ codes. "with" entries become combination-rule suggestions: 137 rules that pass
+  the parser, such as "diabetes with CKD → E11.22, E11.9 blocked, then N18.9", with the order
+  taken from the Tabular.
+* **Exact matching.** Index-only entries match exactly, with no phonetic or edit-distance
+  matching. Otherwise "cardiac" would match "acardia". The curated entries keep fuzzy matching
+  and win where both exist.
+* **Not coded automatically.** Words whose Index sense is only given by a "(meaning ...)"
+  modifier ("Transient (meaning homeless)") and identity words ("Transgender") are left out.
+
+```bash
+yappu ontology lookup "kidney stone" "acute cystitis"     # N20.0, N30.00
+yappu code "Gout and iron deficiency anemia. Nausea with vomiting." --index --rules --ontology
+#   final codes: M10.9, D50.9, R11.2      (R11.2 from the Index 'with' combination rule)
+```
+
+Code-level gold sets (`gold_codes_index*.jsonl`) contain notes about conditions that are **not**
+in the curated lexicon. Every gold code was written by hand and checked against the Tabular
+List description, not looked up in the Index. The held-out set was written after the last change
+to the builder and scored once. The Tabular check also caught one of my codes being out of date:
+in FY2027, plantar fasciitis (M72.2) is split by foot.
+
+| set | pipeline | precision | recall | F1 | MCC | ms/note |
+|---|---|---|---|---|---|---|
+| dev (40 notes) | curated linker | 0.00 | 0.00 | 0.00 | 0.00 | 0.9 |
+| dev | Index linker | 0.87 | 0.87 | 0.87 | 0.87 | 0.7 |
+| dev | Index linker + rules + Tabular | 0.92 | 0.90 | 0.91 | 0.91 | 18 |
+| held-out (25 notes) | curated linker | 0.67 | 0.08 | 0.14 | 0.22 | 0.7 |
+| held-out | Index linker | 0.86 | 0.76 | 0.81 | 0.80 | 0.6 |
+| held-out | Index linker + rules + Tabular | 0.86 | 0.76 | 0.81 | 0.80 | 16 |
+
+On the old entity-level gold sets the Index linker scores the same MCC as the curated one. The
+only difference is a correct finding those sets never annotated ("Sister had breast pain").
+The held-out misses show where the Index phrasing and a note's phrasing differ: "Bell's palsy"
+became G83.9 (paralysis) instead of G51.0, "anemia in CKD" became D64.9 instead of D63.1, and
+"plantar fasciitis" became the wrong M67 code. Tinnitus, shingles and conjunctivitis were not
+found at all. Rules and Tabular facts add 15 ms per note, because per-note Tabular facts are
+computed against the codes of all 137 combination rules.
+
 ### ASP backend (clingo)
 
 The same compiled clauses also run on [clingo](https://potassco.org/clingo/) as an Answer Set

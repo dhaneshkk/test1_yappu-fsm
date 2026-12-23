@@ -776,6 +776,14 @@ class AceLogitsProcessor:
         self.eos = tokenizer.eos_token_id if eos_token_id is None else eos_token_id
         self._cache: Dict[frozenset, List[int]] = {}
         self.prompt_len: Optional[int] = None
+        # character trie over token texts: a scan visits only prefixes the grammar can still accept
+        self._trie: dict = {}
+        for tid, t in enumerate(self.token_text):
+            if t:
+                node = self._trie
+                for ch in t:
+                    node = node.setdefault(ch, {})
+                node.setdefault(None, []).append(tid)
 
     def reset(self):
         self.prompt_len = None
@@ -786,7 +794,17 @@ class AceLogitsProcessor:
     def allowed(self, states: frozenset) -> List[int]:
         if states in self._cache:
             return self._cache[states]
-        out = [tid for tid, t in enumerate(self.token_text) if t and self.auto.run(states, t)]
+        out: List[int] = []
+        stack = [(self._trie, states)]
+        while stack:
+            node, st = stack.pop()
+            for ch, child in node.items():
+                if ch is None:
+                    continue
+                ns = self.auto.step(st, ch)
+                if ns:
+                    out += child.get(None, [])
+                    stack.append((child, ns))
         if self.auto.complete(states) and self.eos is not None:
             out = [self.eos]                  # one sentence per generation
         self._cache[states] = out
@@ -824,24 +842,48 @@ class HFBackend:
     repair loop is only needed when the model would rather decline - it cannot, under the mask;
     use a chat backend when declining matters."""
 
-    def __init__(self, tokenizer, model, grammar: AceGrammar, max_new_tokens: int = 160, do_sample: bool = False,
-                 max_words: int = 40):
+    def __init__(self, tokenizer, model, grammar: Optional[AceGrammar] = None, max_new_tokens: int = 160,
+                 do_sample: bool = False, max_words: int = 40):
+        """``grammar=None``: unconstrained generation (use with :class:`LLMTranslator`'s repair loop,
+        which also lets the model DECLINE)."""
         self.tok, self.model, self.max_new_tokens, self.do_sample = tokenizer, model, max_new_tokens, do_sample
-        self.proc = AceLogitsProcessor(tokenizer, grammar, max_words=max_words)
+        self.proc = AceLogitsProcessor(tokenizer, grammar, max_words=max_words) if grammar is not None else None
 
     def chat(self, messages: List[dict], temperature: Optional[float] = None) -> str:
+        import copy
+
+        import torch
         from transformers import LogitsProcessorList
 
         if getattr(self.tok, "chat_template", None):
             prompt = self.tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         else:
             prompt = "\n".join(m["content"] for m in messages if m["role"] != "system")[-1500:] + "\nACE:"
-        ids = self.tok(prompt, return_tensors="pt")
-        self.proc.reset()
-        out = self.model.generate(**ids, max_new_tokens=self.max_new_tokens, do_sample=self.do_sample,
-                                  logits_processor=LogitsProcessorList([self.proc]),
-                                  eos_token_id=self.tok.eos_token_id, pad_token_id=self.tok.eos_token_id)
-        return self.tok.decode(out[0, ids["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+        ids = self.tok(prompt, return_tensors="pt")["input_ids"]
+        # The system prompt and few-shot turns are the same for every guideline: keep their KV cache.
+        prefix = getattr(self, "_prefix", None)
+        cache = None
+        if prefix is not None and ids.shape[1] > prefix[0].shape[1] and torch.equal(ids[0, :prefix[0].shape[1]], prefix[0][0]):
+            cache = copy.deepcopy(prefix[1])
+        elif getattr(self.tok, "chat_template", None) and len(messages) > 2:
+            head = self.tok.apply_chat_template(messages[:-1], tokenize=False, add_generation_prompt=False)
+            hid = self.tok(head, return_tensors="pt")["input_ids"]
+            if torch.equal(ids[0, :hid.shape[1]], hid[0]):
+                with torch.no_grad():
+                    out = self.model(input_ids=hid, use_cache=True)
+                self._prefix = (hid, out.past_key_values)
+                cache = copy.deepcopy(out.past_key_values)
+        procs = []
+        if self.proc is not None:
+            self.proc.reset()
+            procs = [self.proc]
+        kw = {"do_sample": True, "temperature": temperature} if (temperature or 0) > 0 else {"do_sample": self.do_sample}
+        if cache is not None:
+            kw["past_key_values"] = cache
+        out = self.model.generate(input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=self.max_new_tokens,
+                                  logits_processor=LogitsProcessorList(procs), stop_strings=["\n"], tokenizer=self.tok,
+                                  eos_token_id=self.tok.eos_token_id, pad_token_id=self.tok.eos_token_id, **kw)
+        return self.tok.decode(out[0, ids.shape[1]:], skip_special_tokens=True).strip()
 
 
 # ---------------------------------------------------------------------------- review and output
