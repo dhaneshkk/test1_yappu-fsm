@@ -10,6 +10,9 @@ Models:
                                   ICD-10-CM inpatient rule for uncertain diagnoses.
   * ``yappu-icd-rules``        – linker facts + controlled-English coding rules (Datalog):
                                   final sequenced codes, blocked codes, conflicts, proofs.
+  * ``yappu-ace-translator``   – plain-English coding guidelines (one per line) to
+                                  controlled-English rules with paraphrases (offline patterns);
+                                  the assistant content is a JSON list of candidates.
   * ``yappu-venba-validator``  – validates the last user message as a Nerisai Venba;
                                   the assistant content is the text report.
 
@@ -33,7 +36,7 @@ from . import data_path
 from .clinical import ClinicalLinker, load_lexicon
 from .prosody import validate_nerisai_venba
 
-MODELS = ("yappu-icd-linker", "yappu-icd-rules", "yappu-venba-validator")
+MODELS = ("yappu-icd-linker", "yappu-icd-rules", "yappu-ace-translator", "yappu-venba-validator")
 
 
 def _last_user_text(messages) -> str:
@@ -73,6 +76,11 @@ def complete(body: dict, linker: ClinicalLinker) -> dict:
         res = _rule_coder(linker).code(text, body.get("setting", "outpatient"))
         content = json.dumps({"codes": res.codes, "blocked": list(res.blocked),
                               "conflicts": [[a, b] for a, b, _ in res.conflicts], "proofs": res.proofs},
+                             ensure_ascii=False)
+    elif model == "yappu-ace-translator":
+        from .rules.translate import PatternTranslator, split_guidelines
+        tr = PatternTranslator(linker, linker.lexicon)
+        content = json.dumps({"rules": [tr.translate(g).to_dict() for g in split_guidelines(text)]},
                              ensure_ascii=False)
     else:
         content = "\n".join(validate_nerisai_venba(text).lines())

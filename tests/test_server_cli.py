@@ -31,7 +31,7 @@ def test_openai_compatible_endpoint():
         assert json.loads(r["choices"][0]["message"]["content"])["codes"] == ["E11.22", "I12.9", "N18.9"]
 
         models = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models").read())
-        assert {m["id"] for m in models["data"]} == {"yappu-icd-linker", "yappu-icd-rules", "yappu-venba-validator"}
+        assert {m["id"] for m in models["data"]} == {"yappu-icd-linker", "yappu-icd-rules", "yappu-ace-translator", "yappu-venba-validator"}
     finally:
         srv.shutdown()
 

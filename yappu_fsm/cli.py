@@ -122,6 +122,51 @@ def cmd_vision(a):
     print(f"{sum(e.kind == 'raised' for e in events)} alerts raised")
 
 
+def cmd_ace(a):
+    import json as _json
+
+    from . import data_path
+    from .clinical import load_lexicon
+    from .rules.translate import (AceGrammar, evaluate_translator, known_codes, make_translator, review,
+                                  split_guidelines, write_rules)
+
+    lex = load_lexicon(a.lexicon or data_path("icd10cm_example_lexicon.json"))
+    rules_path = a.rules or data_path("icd10cm_rules.ace")
+    rules_text = open(rules_path, encoding="utf-8").read()
+    if a.action == "suggest":
+        g = AceGrammar(lex, known_codes(lex, rules_text))
+        words = g.words_of(a.text or "")
+        nxt = g.next_words(words)
+        if not nxt and not g.is_complete(words):
+            print(f"'{a.text}' is not the start of a rule in the language")
+            return 1
+        print("complete rule" if g.is_complete(words) else "next: " + "  ".join(nxt[: a.limit]) +
+              (f"  ... (+{len(nxt) - a.limit})" if len(nxt) > a.limit else ""))
+        return 0
+    tr = make_translator(lex, a.backend, a.base_url, a.model, a.api_key or "unused", rules_text, a.attempts)
+    if a.action == "eval":
+        for gold in a.gold or [data_path("gold_guidelines.jsonl"), data_path("gold_guidelines_heldout.jsonl"),
+                               data_path("gold_guidelines_wild.jsonl")]:
+            r = evaluate_translator(tr, gold, lex)
+            print(f"{gold.split('/')[-1]:34s} n={r['n']:3d}  parse={r['parse_rate']:.3f}  precision={r['precision']:.3f}"
+                  f"  equivalence={r['equivalence']:.3f}  decision MCC={r['decision_mcc']:.3f}")
+        return 0
+    text = a.text if a.text is not None else sys.stdin.read()
+    if a.file:
+        text = open(a.file, encoding="utf-8").read()
+    cands = [tr.translate(g) for g in split_guidelines(text)]
+    if a.json:
+        print(_json.dumps([c.to_dict() for c in cands], indent=2, ensure_ascii=False))
+        return 0
+    kept = review(cands, accept_all=a.yes or not a.out, concepts=lex)
+    if a.out:
+        import os
+        existing = open(a.out, encoding="utf-8").read() if os.path.exists(a.out) else ""
+        write_rules(kept, a.out, prefix=a.prefix, existing=existing, concepts=lex)
+        print(f"\nwrote {len(kept)} rule(s) to {a.out}")
+    return 0 if all(c.status != "invalid" for c in cands) else 2
+
+
 def cmd_demo_decode(a):
     from .demo import run_demo
     run_demo(seed=a.seed)
@@ -179,6 +224,25 @@ def main(argv=None):
     s.add_argument("--log", help="append alerts as JSON lines")
     s.add_argument("--save", help="write the annotated video (mp4)")
     s.set_defaults(fn=cmd_vision)
+    s = sub.add_parser("ace", help="plain English guidelines -> controlled-English coding rules")
+    s.add_argument("action", choices=["translate", "suggest", "eval"])
+    s.add_argument("text", nargs="?", help="guideline text (translate) or a rule prefix (suggest); stdin if omitted")
+    s.add_argument("--file", help="read guidelines from a file, one per line or sentence")
+    s.add_argument("--backend", choices=["pattern", "chat", "auto"], default="pattern",
+                   help="pattern (offline), chat (OpenAI-compatible endpoint), auto (pattern, then chat)")
+    s.add_argument("--base-url", help="e.g. http://localhost:8001/v1 (vLLM, llama.cpp, Ollama, OpenAI)")
+    s.add_argument("--model")
+    s.add_argument("--api-key")
+    s.add_argument("--attempts", type=int, default=3, help="repair attempts per guideline")
+    s.add_argument("--out", help="review each rule and append the accepted ones to this .ace file")
+    s.add_argument("--yes", action="store_true", help="accept every valid rule without asking")
+    s.add_argument("--prefix", default="G", help="rule id prefix for --out")
+    s.add_argument("--json", action="store_true")
+    s.add_argument("--gold", action="append", help="gold JSONL for eval (repeatable)")
+    s.add_argument("--rules", help="existing rules file (codes it mentions are allowed)")
+    s.add_argument("--lexicon")
+    s.add_argument("--limit", type=int, default=25)
+    s.set_defaults(fn=cmd_ace)
     s = sub.add_parser("demo-decode", help="offline constrained-decoding demo (needs torch + transformers)")
     s.add_argument("--seed", type=int, default=0)
     s.set_defaults(fn=cmd_demo_decode)

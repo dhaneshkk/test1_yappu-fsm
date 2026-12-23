@@ -1,0 +1,25 @@
+{"english": "Type 2 diabetes with chronic kidney disease is coded E11.22, followed by N18.9.", "ace": "If the patient has a type-2-diabetes and the patient has a chronic-kidney-disease then the code E11.22 is assigned and the code E11.22 precedes the code N18.9."}
+{"english": "Hypertension with CKD: use I12.9 instead of I10.", "ace": "If the patient has a hypertension and the patient has a chronic-kidney-disease then the code I12.9 is assigned and the code I10 is not assigned."}
+{"english": "Do not code E11.9 when E11.21 is assigned.", "ace": "If the code E11.21 is assigned then the code E11.9 is not assigned."}
+{"english": "E11.22 replaces E11.9.", "ace": "If the code E11.22 is assigned then the code E11.9 is not assigned."}
+{"english": "Never report E11.9 together with E11.319.", "ace": "If the code E11.319 is assigned then the code E11.9 is not assigned."}
+{"english": "E10.9 and E11.9 are mutually exclusive (Excludes1).", "ace": "If the code E10.9 is assigned and the code E11.9 is assigned then the codes E10.9 and E11.9 conflict."}
+{"english": "J45.909 and J44.9 cannot be coded together.", "ace": "If the code J45.909 is assigned and the code J44.9 is assigned then the codes J45.909 and J44.9 conflict."}
+{"english": "Do not code cough when pneumonia is confirmed.", "ace": "If the code J18.9 is assigned then the code R05.9 is not assigned."}
+{"english": "Do not code fever if pneumonia is diagnosed.", "ace": "If the code J18.9 is assigned then the code R50.9 is not assigned."}
+{"english": "Do not assign chest pain when myocardial infarction is coded.", "ace": "If the code I21.9 is assigned then the code R07.9 is not assigned."}
+{"english": "For inpatients, code probable or suspected diagnoses as if they were established.", "ace": "If the encounter is an inpatient-encounter and the patient has an uncertain diagnosis X then the candidate code of X is assigned."}
+{"english": "Family history of colon cancer is coded Z80.0.", "ace": "If a relative of the patient has a colon-cancer then the code Z80.0 is assigned."}
+{"english": "Family history of type 2 diabetes: assign Z83.3.", "ace": "If a relative of the patient has a type-2-diabetes then the code Z83.3 is assigned."}
+{"english": "A personal history of stroke is coded Z86.73.", "ace": "If the patient has a history of a stroke then the code Z86.73 is assigned."}
+{"english": "History of myocardial infarction is reported with I25.2.", "ace": "If the patient has a history of a myocardial-infarction then the code I25.2 is assigned."}
+{"english": "Sequence I12.9 before N18.9.", "ace": "If the code I12.9 is assigned and the code N18.9 is assigned then the code I12.9 precedes the code N18.9."}
+{"english": "List E11.21 before N18.9.", "ace": "If the code E11.21 is assigned and the code N18.9 is assigned then the code E11.21 precedes the code N18.9."}
+{"english": "Heart failure with hypertension is coded I11.0, followed by I50.9.", "ace": "If the patient has a heart-failure and the patient has a hypertension then the code I11.0 is assigned and the code I11.0 precedes the code I50.9."}
+{"english": "Assign F17.210 for nicotine dependence.", "ace": "If the patient has a nicotine-dependence then the code F17.210 is assigned."}
+{"english": "Query the physician when documentation is unclear.", "ace": null}
+{"english": "Code to the highest degree of specificity documented.", "ace": null}
+{"english": "Do not code uncertain diagnoses in the outpatient setting.", "ace": null}
+{"english": "Assign the 7th character A for the initial encounter.", "ace": null}
+{"english": "Signs and symptoms may be coded when no definitive diagnosis is established.", "ace": null}
+{"english": "Abnormal findings are not coded unless the provider indicates their clinical significance.", "ace": null}

@@ -82,3 +82,19 @@ def test_icd_processor_ignores_text_before_marker(tiny):
     ids = tok("free text", return_tensors="pt")["input_ids"]
     scores = torch.zeros((1, len(tok)))
     assert torch.equal(proc(ids, scores.clone()), scores)
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_ace_constrained_generation_parses(seed):
+    """A random tiny model under AceLogitsProcessor still emits one valid coding rule."""
+    from yappu_fsm.rules.translate import AceGrammar, HFBackend, known_codes, validate
+
+    lex = load_lexicon(data_path("icd10cm_example_lexicon.json"))
+    rules = open(data_path("icd10cm_rules.ace"), encoding="utf-8").read()
+    corpus = [l.split(":", 1)[1].strip() for l in rules.splitlines() if ":" in l and not l.startswith("#")] * 3
+    tok, model = build_tiny_model(corpus, seed=seed, vocab_size=300)
+    backend = HFBackend(tok, model, AceGrammar(lex, known_codes(lex, rules)), max_new_tokens=400, do_sample=True, max_words=20)
+    torch.manual_seed(seed)
+    text = backend.chat([{"role": "user", "content": "Do not code fever if pneumonia is diagnosed."}])
+    rule, err = validate(text, lex)
+    assert rule is not None, (text, err)
