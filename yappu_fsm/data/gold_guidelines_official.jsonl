@@ -1,10 +1,10 @@
-{"section": "I.A.2", "english": "A code that needs a 7th character is invalid without it.", "ace": null, "why": "needs_language"}
-{"section": "I.A.3", "english": "Only codes, not categories or subcategories, are valid for reporting.", "ace": null, "why": "needs_ontology"}
+{"section": "I.A.2", "english": "A code that needs a 7th character is invalid without it.", "ace": null, "why": "needs_language", "implemented_by": "tabular:billable"}
+{"section": "I.A.3", "english": "Only codes, not categories or subcategories, are valid for reporting.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:billable"}
 {"section": "I.A.4", "english": "The placeholder X must be used where a code requires it, or the code is invalid.", "ace": null, "why": "needs_language"}
 {"section": "I.A.9.b", "english": "Unspecified codes are for when the record lacks the detail needed for a more specific code.", "ace": null, "why": "not_a_rule"}
-{"section": "I.A.12.a", "english": "An Excludes1 note means the two codes should not be used together, unless the conditions are unrelated.", "ace": null, "why": "needs_ontology"}
+{"section": "I.A.12.a", "english": "An Excludes1 note means the two codes should not be used together, unless the conditions are unrelated.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:excludes1"}
 {"section": "I.A.12.b", "english": "An Excludes2 note means both codes may be used together when appropriate.", "ace": null, "why": "needs_ontology"}
-{"section": "I.A.13", "english": "In etiology/manifestation pairs, the underlying condition is sequenced first.", "ace": null, "why": "needs_ontology"}
+{"section": "I.A.13", "english": "In etiology/manifestation pairs, the underlying condition is sequenced first.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:code_first"}
 {"section": "I.A.13", "english": "Manifestation codes titled 'in diseases classified elsewhere' are never first-listed.", "ace": null, "why": "needs_language"}
 {"section": "I.A.14", "english": "The word 'and' in a code title may mean either 'and' or 'or'.", "ace": null, "why": "not_a_rule"}
 {"section": "I.A.15", "english": "'With' or 'in' presumes a causal link unless documentation says the conditions are unrelated.", "ace": null, "why": "needs_language"}
@@ -15,8 +15,8 @@
 {"section": "I.B.4", "english": "Symptom codes may be reported when no definitive diagnosis has been established.", "ace": null, "why": "needs_ontology"}
 {"section": "I.B.5", "english": "Signs and symptoms routinely associated with a disease are not coded separately.", "ace": null, "why": "needs_ontology"}
 {"section": "I.B.6", "english": "Symptoms not routinely associated with the disease are coded when present.", "ace": null, "why": "needs_ontology"}
-{"section": "I.B.7", "english": "'Use additional code' means add a secondary code if known.", "ace": null, "why": "needs_ontology"}
-{"section": "I.B.7", "english": "'Code first' means sequence the underlying condition first if known.", "ace": null, "why": "needs_ontology"}
+{"section": "I.B.7", "english": "'Use additional code' means add a secondary code if known.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:use_additional"}
+{"section": "I.B.7", "english": "'Code first' means sequence the underlying condition first if known.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:code_first"}
 {"section": "I.B.8", "english": "If an acute and a chronic form have separate Index subentries at the same level, code both, acute first.", "ace": null, "why": "needs_ontology"}
 {"section": "I.B.9", "english": "Use a combination code alone when it fully captures the diagnosis.", "ace": null, "why": "needs_ontology"}
 {"section": "I.B.10", "english": "For sequelae, code the residual condition first and the sequela second.", "ace": null, "why": "needs_language"}
@@ -39,7 +39,7 @@
 {"section": "I.C.1.d.1(a)", "english": "For sepsis with an unspecified organism, assign A41.9.", "ace": "If the patient has a sepsis then the code A41.9 is assigned.", "why": "rule"}
 {"section": "I.C.1.d.1(a)", "english": "Do not assign R65.20 unless severe sepsis is documented.", "ace": "If the patient does not have a severe-sepsis then the code R65.20 is not assigned.", "why": "rule"}
 {"section": "I.C.1.d.1(a)(ii)", "english": "Urosepsis is not synonymous with sepsis and the provider must be queried.", "ace": null, "why": "not_a_rule"}
-{"section": "I.C.1.d.2", "english": "For septic shock, sequence the systemic infection code first, then R65.21.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.1.d.2", "english": "For septic shock, sequence the systemic infection code first, then R65.21.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:code_first"}
 {"section": "I.C.1.d.2", "english": "Sequence A41.9 before R65.21.", "ace": "If the code A41.9 is assigned and the code R65.21 is assigned then the code A41.9 precedes the code R65.21.", "why": "rule"}
 {"section": "I.C.1.d.3", "english": "A code from R65.2 can never be the principal diagnosis.", "ace": null, "why": "needs_language"}
 {"section": "I.C.1.e.1(a)", "english": "For a combination MRSA code such as A41.02, do not add B95.62.", "ace": null, "why": "needs_lexicon"}

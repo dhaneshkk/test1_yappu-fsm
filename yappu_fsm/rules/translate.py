@@ -63,6 +63,7 @@ def _cond_templates() -> List[List[str]]:
         out.append(["the", "code", c, "is", "assigned"])
         out.append(["the", "code", c, "is", "not", "assigned"])
         out.append(["the", "code", c, "is", "a", "KIND", "code"])
+        out.append(["the", "code", c, "is", "in", "F"])
     out.append(["a", "code", "VN", "is", "assigned"])
     return out
 
@@ -88,9 +89,12 @@ class _Pos:
 class AceGrammar:
     """Word-level next-word prediction for the coding-rule language."""
 
-    def __init__(self, concepts: Iterable[str], codes: Iterable[str] = ()):
+    def __init__(self, concepts: Iterable[str], codes: Iterable[str] = (), families: Optional[Iterable[str]] = None):
         self.concepts = sorted({c.replace(" ", "-") for c in concepts})
         self.codes = sorted(set(codes))
+        if families is None:      # every category / subcategory above a known code: E11, E11.3, E11.32 ...
+            families = {c[:k] for c in self.codes for k in range(3, len(c)) if c[:k][-1] != "."}
+        self.families = sorted(set(families))
         self.cond = _cond_templates()
         self.conseq = _conseq_templates()
 
@@ -106,6 +110,8 @@ class AceGrammar:
             return sorted(bound)
         if slot == "KIND":
             return list(KINDS)
+        if slot == "F":
+            return self.families
         if slot == "SET":
             return list(SETTING_WORDS)
         return [slot]
@@ -121,6 +127,8 @@ class AceGrammar:
             return word in bound
         if slot == "KIND":
             return word in KINDS
+        if slot == "F":
+            return word in self.families if self.families else bool(CODE_RE.match(word))
         if slot == "SET":
             return word in SETTING_WORDS
         return word.lower() == slot
@@ -183,7 +191,7 @@ class AceGrammar:
                 return False
             if slot == "VN":
                 bound.add("?")
-            if slot in ("C", "K") and not self._slot_words(slot, p.bound):
+            if slot in ("C", "K", "F") and not self._slot_words(slot, p.bound):
                 return False
         return True
 
@@ -487,6 +495,7 @@ Conditions:
   the CONCEPT is on the left side | on the right side | on both sides
   the code CODE is assigned              the code CODE is not assigned
   a code C is assigned                   the code C is a diagnosis|symptom|factor|external code
+  the code C is in FAMILY                (FAMILY is a category or subcategory such as E11.3)
 Consequences:
   the code CODE is assigned              the code CODE is not assigned
   the candidate code of X is assigned    the code CODE precedes the code CODE

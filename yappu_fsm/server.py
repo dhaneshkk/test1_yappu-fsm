@@ -10,6 +10,7 @@ Models:
                                   ICD-10-CM inpatient rule for uncertain diagnoses.
   * ``yappu-icd-rules``        – linker facts + controlled-English coding rules (Datalog):
                                   final sequenced codes, blocked codes, conflicts, proofs.
+                                  ``"ontology": true`` adds the ICD-10-CM Tabular List facts.
   * ``yappu-ace-translator``   – plain-English coding guidelines (one per line) to
                                   controlled-English rules with paraphrases (offline patterns);
                                   the assistant content is a JSON list of candidates.
@@ -52,11 +53,15 @@ def _last_user_text(messages) -> str:
 _CODERS: dict = {}
 
 
-def _rule_coder(linker: ClinicalLinker):
+def _rule_coder(linker: ClinicalLinker, ontology: bool = False):
     from .rules import RuleCoder
-    key = id(linker)
+    key = (id(linker), ontology)
     if key not in _CODERS:
-        _CODERS[key] = RuleCoder(linker, data_path("icd10cm_rules.ace"))
+        tab = None
+        if ontology:
+            from .ontology import load_default
+            tab = load_default()
+        _CODERS[key] = RuleCoder(linker, data_path("icd10cm_rules.ace"), ontology=tab)
     return _CODERS[key]
 
 
@@ -73,7 +78,7 @@ def complete(body: dict, linker: ClinicalLinker) -> dict:
         content = json.dumps({"findings": [f.to_dict() for f in found],
                               "allowed_codes": ClinicalLinker.allowed_codes(found)}, ensure_ascii=False)
     elif model == "yappu-icd-rules":
-        res = _rule_coder(linker).code(text, body.get("setting", "outpatient"))
+        res = _rule_coder(linker, bool(body.get("ontology"))).code(text, body.get("setting", "outpatient"))
         content = json.dumps({"codes": res.codes, "blocked": list(res.blocked),
                               "conflicts": [[a, b] for a, b, _ in res.conflicts], "proofs": res.proofs},
                              ensure_ascii=False)
