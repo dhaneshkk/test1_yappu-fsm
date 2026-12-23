@@ -97,6 +97,26 @@ for r in coder.rules[:2]:
 res = coder.code("Pt with T2DM and CKD. Also HTN. Probable CAP. Cough for three days.", CODING_SETTING)
 print(res.report())
 
+# 3c ── plain English guidelines -> controlled-English rules ──────────────────
+banner("3c · English guidelines → controlled-English rules (validate, paraphrase, accept)")
+from yappu_fsm.rules.translate import AceGrammar, evaluate_translator, known_codes, make_translator
+_rules_text = open(data_path("icd10cm_rules.ace"), encoding="utf-8").read()
+_g = AceGrammar(LEX, known_codes(LEX, _rules_text))
+print("after 'If the patient has a' →", ", ".join(_g.next_words("If the patient has a".split())[:6]), "...")
+# Set LLM_BASE_URL / LLM_MODEL (any OpenAI-compatible /v1/chat/completions server) to add the chat
+# backend after the offline patterns; without them only the patterns run.
+_llm_url, _llm_model = os.environ.get("LLM_BASE_URL"), os.environ.get("LLM_MODEL")
+_tr = make_translator(LEX, "auto" if _llm_url and _llm_model else "pattern", _llm_url, _llm_model,
+                      os.environ.get("LLM_API_KEY", "unused"), _rules_text)
+for _s in ["Hypertension with CKD: use I12.9 instead of I10.", "Do not code fever if pneumonia is diagnosed.",
+           "Query the physician when documentation is unclear."]:
+    _c = _tr.translate(_s)
+    print(f"  {_s}\n    {_c.status}: {_c.paraphrase or _c.reason or _c.errors}")
+for _f in ("gold_guidelines.jsonl", "gold_guidelines_heldout.jsonl", "gold_guidelines_wild.jsonl"):
+    _r = evaluate_translator(_tr, data_path(_f), LEX)
+    print(f"  {_f:32s} parse={_r['parse_rate']:.2f} precision={_r['precision']:.2f} "
+          f"equivalence={_r['equivalence']:.2f} decision MCC={_r['decision_mcc']:.2f}")
+
 # 4 ── constrained decoding through model.generate() ──────────────────────────
 banner("4 · Constrained decoding (random tiny GPT-2: validity comes from the processor)")
 from yappu_fsm.demo import run_demo

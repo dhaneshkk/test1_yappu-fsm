@@ -237,6 +237,62 @@ SEQ_DX_SYMPTOM: If a code C is assigned and the code C is a symptom code and a c
 `"Pt with T2DM and CKD. Also HTN. Probable CAP. Cough for three days."` → `E11.22, I12.9, N18.9, R05.9`.
 This is a default order for review; principal-diagnosis selection (Section II) is not modelled.
 
+### From plain English guidelines (`yappu ace`)
+
+`yappu ace` turns plain-English coding guidelines into rules of the language above. It follows
+the Attempto loop: rewrite, check with the parser, paraphrase back, and let a person confirm.
+
+```bash
+yappu ace translate "Hypertension with CKD: use I12.9 instead of I10."
+#   rule:       If the patient has a hypertension and the patient has a chronic-kidney-disease
+#               then the code I12.9 is assigned and the code I10 is not assigned.
+#   paraphrase: IF { the patient has hypertension } AND { ... } THEN { code I12.9 is assigned } AND { code I10 is blocked }
+
+yappu ace translate --file guidelines.txt --out my_rules.ace        # review: accept / edit / skip
+yappu ace translate --file guidelines.txt --backend auto \
+    --base-url http://localhost:8001/v1 --model qwen2.5-7b-instruct  # patterns first, then the LLM
+yappu ace suggest "If the patient has a"                             # predictive editor: legal next words
+yappu ace eval                                                       # gold sets, see below
+```
+
+How it works (`yappu_fsm/rules/translate.py`):
+
+* **Normalise.** Abbreviations are expanded with the linker's list. Lexicon concepts and
+  ICD-10-CM codes are found and passed to the model as hints.
+* **Backends.** `pattern` is offline and handles common phrasings: combination codes,
+  "instead of", "do not code X when Y", integral symptoms, Excludes1, sequencing, history,
+  family history, and the inpatient uncertain-diagnosis rule. It declines everything else.
+  `chat` calls any OpenAI-compatible `/v1/chat/completions` server with the grammar, the
+  concept list and few-shot examples. `auto` tries the patterns, then the chat model.
+* **Repair loop.** Every reply is parsed and compiled. If it fails, the parser's message
+  (`expected ... at word 7, found ...`) goes back to the model, up to `--attempts` times.
+  The model may answer `DECLINE <reason>` for guidelines that are not rules ("query the
+  physician"); declining is treated as a correct outcome.
+* **Grammar automaton.** `AceGrammar` is a word-level automaton of the same language. It drives
+  `yappu ace suggest` and `AceLogitsProcessor`, which constrains a local Hugging Face model
+  (`HFBackend`) so it can only emit words the grammar allows, lexicon concepts, and known codes.
+  A property test runs random walks through the automaton and checks that every completed
+  sentence parses and compiles, including stratification. Under the mask a model cannot
+  decline, so use a chat backend when declining matters.
+* **Output.** Accepted rules get fresh ids (`G1`, `G2`, ...) and a `# from:` comment with the
+  English source. They are appended to the `.ace` file only after the whole file re-parses and
+  compiles.
+
+Gold sets in `yappu_fsm/data/` (`{"english": ..., "ace": <rule> | null}`). A row counts as correct
+when the output compiles to the same Datalog clauses as the gold rule.
+
+| set (pattern backend) | n | parse | precision | equivalence | decision MCC |
+|---|---|---|---|---|---|
+| `gold_guidelines.jsonl` (dev) | 25 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `gold_guidelines_heldout.jsonl` | 16 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `gold_guidelines_wild.jsonl` (varied phrasing, not tuned) | 12 | 1.00 | 1.00 | 0.22 | 0.26 |
+
+The held-out set was written after the patterns, by the same author, so it overstates coverage.
+The wild set is the honest number: the patterns rarely produce a wrong rule, but they miss most
+free phrasing. That gap is what the chat backend is for. The tests use a fake chat model to
+check the repair loop and the chain. No real LLM has been scored on these sets yet; run
+`yappu ace eval --backend chat --base-url ... --model ...` to measure one.
+
 ### ASP backend (clingo)
 
 The same compiled clauses also run on [clingo](https://potassco.org/clingo/) as an Answer Set
@@ -346,7 +402,7 @@ r = c.chat.completions.create(model="yappu-icd-linker",
 print(r.choices[0].message.content)    # JSON: findings + allowed_codes
 ```
 
-Models: `yappu-icd-linker`, `yappu-icd-rules` (codes + proofs) and `yappu-venba-validator`. Pass `"setting": "inpatient"` in the
+Models: `yappu-icd-linker`, `yappu-icd-rules` (codes + proofs), `yappu-ace-translator` (English guidelines → rules, offline patterns) and `yappu-venba-validator`. Pass `"setting": "inpatient"` in the
 request body (`extra_body` in the OpenAI SDK) for the inpatient rule. Streaming is not supported.
 
 ## Corrections relative to the original thread

@@ -1,0 +1,12 @@
+{"english": "Pneumonia makes cough integral, so cough is not separately coded.", "ace": "If the code J18.9 is assigned then the code R05.9 is not assigned."}
+{"english": "When both type 1 and type 2 diabetes are documented, E10.9 and E11.9 conflict.", "ace": "If the code E10.9 is assigned and the code E11.9 is assigned then the codes E10.9 and E11.9 conflict."}
+{"english": "If the record shows CKD in a type 2 diabetic, the combination code E11.22 applies and N18.9 follows it.", "ace": "If the patient has a type-2-diabetes and the patient has a chronic-kidney-disease then the code E11.22 is assigned and the code E11.22 precedes the code N18.9."}
+{"english": "N18.9 should come after I12.9 on the claim.", "ace": "If the code I12.9 is assigned and the code N18.9 is assigned then the code I12.9 precedes the code N18.9."}
+{"english": "The patient's mother had colon cancer: Z80.0.", "ace": "If a relative of the patient has a colon-cancer then the code Z80.0 is assigned."}
+{"english": "Former smokers with nicotine dependence in the past get Z87.891.", "ace": "If the patient has a history of a nicotine-dependence then the code Z87.891 is assigned."}
+{"english": "GERD is K21.9.", "ace": "If the patient has a gerd then the code K21.9 is assigned."}
+{"english": "Fever is a symptom of UTI and is not coded when N39.0 is assigned.", "ace": "If the code N39.0 is assigned then the code R50.9 is not assigned."}
+{"english": "Only code what the physician documents.", "ace": null}
+{"english": "Uncertain diagnoses at discharge from an inpatient stay are coded as established.", "ace": "If the encounter is an inpatient-encounter and the patient has an uncertain diagnosis X then the candidate code of X is assigned."}
+{"english": "Bilateral conditions use the bilateral code when one exists.", "ace": null}
+{"english": "Excludes2 notes allow both codes to be reported together.", "ace": null}

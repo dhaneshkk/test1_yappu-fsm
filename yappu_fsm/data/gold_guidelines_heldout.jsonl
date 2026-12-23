@@ -1,0 +1,16 @@
+{"english": "When a patient has diabetic retinopathy and type 2 diabetes, report E11.319.", "ace": "If the patient has a diabetic-retinopathy and the patient has a type-2-diabetes then the code E11.319 is assigned."}
+{"english": "Don't assign R51.9 with G43.909.", "ace": "If the code G43.909 is assigned then the code R51.9 is not assigned."}
+{"english": "E66.9 supersedes E66.3.", "ace": "If the code E66.9 is assigned then the code E66.3 is not assigned."}
+{"english": "I10 and I12.9 may never be reported together.", "ace": "If the code I10 is assigned and the code I12.9 is assigned then the codes I10 and I12.9 conflict."}
+{"english": "Do not report shortness of breath once heart failure is diagnosed.", "ace": "If the code I50.9 is assigned then the code R06.02 is not assigned."}
+{"english": "Family history of hypertension is coded Z82.49.", "ace": "If a relative of the patient has a hypertension then the code Z82.49 is assigned."}
+{"english": "Use Z87.891 for a history of nicotine dependence.", "ace": "If the patient has a history of a nicotine-dependence then the code Z87.891 is assigned."}
+{"english": "Code J44.0 when COPD occurs with pneumonia, followed by J18.9.", "ace": "If the patient has a copd and the patient has a pneumonia then the code J44.0 is assigned and the code J44.0 precedes the code J18.9."}
+{"english": "Report I48.91 for atrial fibrillation.", "ace": "If the patient has a atrial-fibrillation then the code I48.91 is assigned."}
+{"english": "Sequence E11.22 ahead of N18.9.", "ace": "If the code E11.22 is assigned and the code N18.9 is assigned then the code E11.22 precedes the code N18.9."}
+{"english": "In the inpatient setting, code suspected conditions as if confirmed.", "ace": "If the encounter is an inpatient-encounter and the patient has an uncertain diagnosis X then the candidate code of X is assigned."}
+{"english": "Do not code headache when migraine is documented.", "ace": "If the code G43.909 is assigned then the code R51.9 is not assigned."}
+{"english": "Use an external cause code to describe how the injury happened.", "ace": null}
+{"english": "Late effects are coded with the sequela character S.", "ace": null}
+{"english": "Assign codes only from provider documentation, not nursing notes.", "ace": null}
+{"english": "Report the principal diagnosis established after study.", "ace": null}
