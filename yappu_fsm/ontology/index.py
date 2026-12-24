@@ -79,7 +79,14 @@ def _node(el) -> IndexNode:
     title, nemod = _title(el)
     n = IndexNode(title, nemod, (el.findtext("code") or "").strip() or None,
                   (el.findtext("see") or "").strip() or None, (el.findtext("manif") or "").strip() or None)
-    n.children = [_node(t) for t in el.findall("term")]
+    for t in el.findall("term"):
+        c = _node(t)
+        if c.title.lower().startswith("note:"):
+            # an explanatory note placed between terms: its terms continue the previous sibling
+            # ("Failure, heart" ... "Note: heart failure stages ..." -> stage A-D, systolic)
+            (n.children[-1].children if n.children else n.children).extend(c.children)
+        else:
+            n.children.append(c)
     return n
 
 
@@ -168,6 +175,14 @@ def _split_main(title: str) -> Tuple[str, List[str], List[str]]:
 def _main_forms(n: IndexNode) -> List[str]:
     head, mods, tail = _split_main(n.title)
     forms = _forms(head, n.nemod)
+    # nonessential modifiers may also precede the term: "Sinusitis (chronic)" -> "chronic sinusitis"
+    if forms:
+        for m in re.findall(r"\(([^)]*)\)", n.nemod)[:8]:
+            w = m.strip().lower()
+            if w and len(w.split()) == 1 and re.fullmatch(r"[a-z][a-z'-]*", w):
+                f = f"{w} {forms[0]}"
+                if f not in forms:
+                    forms.append(f)
     if tail:
         nouns = [w for t in tail for w in re.split(r"\s+or\s+", t)]
         forms = [f"{forms[0]} {w}" for w in nouns] + forms
@@ -212,6 +227,9 @@ def resolve_code(tab: Tabular, code: str) -> Tuple[Optional[Dict[str, object]], 
                 sides[f"PRESENT_{key}"] = ch
                 break
     if "PRESENT_UNSPECIFIED" in sides and len(sides) >= 3:
+        if "PRESENT_BILATERAL" not in sides and "PRESENT_RIGHT" in sides and "PRESENT_LEFT" in sides:
+            # no bilateral code: assign both the right and the left code (Guideline I.B.13)
+            sides["PRESENT_BILATERAL"] = [sides["PRESENT_RIGHT"], sides["PRESENT_LEFT"]]
         return sides, "laterality"
     return None, "incomplete"
 
@@ -231,16 +249,18 @@ class IndexLexicon:
                 **{k: self.entries[k] for k in sorted(self.entries)}}
 
 
-def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 2, min_len: int = 4) -> IndexLexicon:
+def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 3, min_len: int = 4) -> IndexLexicon:
     entries: Dict[str, Dict[str, object]] = {}
     combos: List[Tuple[str, str, str]] = []
     paths: Dict[str, IndexNode] = {}
     stats: Counter = Counter()
 
     rank: Dict[str, int] = {}
+    deferred: List[Tuple[str, str, int]] = []
 
-    def add(phrase: str, code: str, depth: int):
-        """Shallower paths win: a main term's own code beats a phrase built from modifiers."""
+    def add(phrase: str, code: str, depth: int, manif: Optional[str] = None):
+        """Shallower paths win: a main term's own code beats a phrase built from modifiers. A
+        bracketed manifestation code ("G30.9 [F02.80]") is added after the etiology code."""
         if len(phrase) < min_len:
             stats["too_short"] += 1
             return
@@ -249,12 +269,24 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 2, 
             return
         m, why = resolve_code(tab, code)
         stats[why] += 1
+        if m is not None and manif:
+            mm, _ = resolve_code(tab, manif)
+            if mm and isinstance(m.get("PRESENT_UNSPECIFIED"), str) and isinstance(mm.get("PRESENT_UNSPECIFIED"), str):
+                m = {"PRESENT_UNSPECIFIED": [m["PRESENT_UNSPECIFIED"], mm["PRESENT_UNSPECIFIED"]]}
+                stats["with_manifestation"] += 1
+            else:
+                m = None                       # an etiology code alone would lose the manifestation
+                stats["manifestation_unresolved"] += 1
         if m is not None:
             entries[phrase], rank[phrase] = m, depth
 
     def walk(n: IndexNode, mains: List[str], mods: List[str], key: str, with_mode: Optional[List[str]],
              single_ok: bool = True):
         paths[_key(key)] = n
+        if n.see and not n.code and with_mode is None and mods and len(mods) <= max_modifiers:
+            # "Anemia, sickle-cell -> see Disease, sickle-cell": resolved once every path is known
+            for main in mains[:2]:
+                deferred.append((" ".join(list(reversed(mods)) + [main]).strip(), n.see, len(mods)))
         if n.code and with_mode is None and len(mods) <= max_modifiers:
             for main in mains:
                 phrase = " ".join(list(reversed(mods)) + [main]).strip()
@@ -263,25 +295,49 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 2, 
                 if " " not in phrase and (mods or not single_ok):
                     stats["generic_word"] += 1
                     continue
-                add(phrase, n.code, len(mods))
+                add(phrase, n.code, len(mods), n.manif)
                 # other orders a note may use; exact-only entries, so unused forms cost nothing
                 if len(mods) == 2:                       # "Deficiency, vitamin, D" -> "vitamin d deficiency"
-                    add(" ".join(mods + [main]), n.code, len(mods) + 1)
+                    add(" ".join(mods + [main]), n.code, len(mods) + 1, n.manif)
+                if len(mods) >= 2:                       # trailing qualifier: "chronic kidney disease stage 3a"
+                    add(" ".join(list(reversed(mods[:-1])) + [main, mods[-1]]), n.code, len(mods) + 1, n.manif)
                 if len(mods) == 1 and " " not in mods[0]:
-                    add(f"{main} of {mods[0]}", n.code, 2)   # "Diverticulosis, colon" -> "... of colon"
-                    add(f"{main} of the {mods[0]}", n.code, 2)
+                    add(f"{main} of {mods[0]}", n.code, 2, n.manif)   # "Diverticulosis, colon" -> "... of colon"
+                    add(f"{main} of the {mods[0]}", n.code, 2, n.manif)
         if n.code and with_mode is not None and with_mode:
             for main in mains[:1]:
                 combos.append((main, " ".join(with_mode), n.code))
         for ch in n.children:
             k2 = f"{key}, {ch.title}"
+            full = re.sub(r"\s+", " ", re.sub(r"[()]", "", f"{ch.title} {ch.nemod}")).strip().lower()
+            if mods and mods[-1] == "acute" and re.match(r"(?:and (?:on )?|on )chronic\b", full):
+                # "Failure, heart, systolic, acute, and (on) chronic I50.23": the combination code
+                if ch.code:
+                    rest = " ".join(list(reversed(mods[:-1])) + [mains[0]])
+                    for form in ("acute on chronic", "acute and chronic"):
+                        add(f"{form} {rest}", ch.code, len(mods), ch.manif)
+                continue
             wm = re.match(r"^with\s+(.+)$", _clean(ch.title))
             if wm and with_mode is None and not mods:     # "Nausea, with vomiting" -> combination
                 walk(ch, mains, mods, k2, [wm.group(1)])
                 continue
             if _is_connective(ch.title):
-                if _clean(ch.title) == "with" and with_mode is None and not mods:
+                conn = _clean(ch.title)
+                if conn == "with" and with_mode is None and not mods:
                     walk(ch, mains, mods, k2, [])
+                elif conn in ("in", "due to") and with_mode is None and len(mods) <= 1:
+                    # "Dementia, in, Alzheimer's disease G30.9 [F02.80]" -> "dementia in alzheimer's disease"
+                    paths[_key(k2)] = ch
+                    for g in ch.children:
+                        if _is_connective(g.title):
+                            continue
+                        for f in _forms(g.title, g.nemod)[:2]:
+                            for main in mains[:2]:
+                                head = " ".join(list(reversed(mods)) + [main])
+                                if g.code:
+                                    add(f"{head} {conn} {f}", g.code, len(mods) + 1, g.manif)
+                                elif g.see:                  # resolved once every path is known
+                                    deferred.append((f"{head} {conn} {f}", g.see, len(mods) + 1))
                 else:
                     paths[_key(k2)] = ch            # still reachable by "see", not a phrase
                 continue
@@ -291,6 +347,7 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 2, 
                     walk(ch, mains, mods, k2, with_mode + [forms[0]])
                 continue
             forms = _forms(ch.title, ch.nemod)
+
             for f in forms[:3]:
                 walk(ch, mains, mods + [f], k2, None, single_ok)
 
@@ -303,12 +360,22 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 2, 
             continue
         head, lead, _ = _split_main(m.title)
         lead_mods = [f for p in lead for f in _forms(p, "")[:1]]
-        walk(m, mains, lead_mods, m.title, None, single_ok=len(_alternatives(head)[0].split()) == 1)
+        # "see" targets name the main term by its first form: "Disease, diseased" is "Disease"
+        key0 = ", ".join([_alternatives(head)[0]] + lead)
+        paths[_key(m.title)] = m
+        walk(m, mains, lead_mods, key0, None, single_ok=len(_alternatives(head)[0].split()) == 1)
+
+    for phrase, see, depth in deferred:          # "Dementia, in, Alzheimer's disease -> see Disease, Alzheimer's"
+        target = paths.get(_key(see))
+        if target is not None and target.code:
+            add(phrase, target.code, depth, target.manif)
+        else:
+            stats["see_unresolved"] += 1
 
     # see -> synonyms (only for single-level main terms with no code of their own)
     synonyms: Dict[str, str] = {}
     for m in nodes:
-        if m.see and not m.code and not m.children:
+        if m.see and not m.code:
             target = paths.get(_key(m.see))
             phrase = _main_forms(m)[0] if _main_forms(m) else ""
             if target is not None and target.code and phrase and phrase not in entries:

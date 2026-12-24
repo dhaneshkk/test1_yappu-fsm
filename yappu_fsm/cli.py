@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from . import data_path
 from .prosody import SEER, eetrucheer_vaipadu, format_venba, validate_nerisai_venba
@@ -269,6 +270,34 @@ def cmd_ontology(a):
         return 0
 
 
+def cmd_review(a):
+    from . import review as R
+
+    tab = _ontology(a.ontology) if a.ontology else None
+    if a.action == "export":
+        notes = R.read_notes(a.path)
+        coder = _coder(a.lexicon, a.rules or "default", "datalog", tab, a.index)
+        rows = R.export(notes, coder, a.out, a.setting, tab, block_phi=a.block_phi)
+        warn = sum(1 for r in rows if r["phi_warnings"])
+        print(f"wrote {len(rows)} notes to {a.out} (+ {Path(a.out).with_suffix('.proofs.jsonl').name})"
+              + (f"; {warn} note(s) have PHI warnings: de-identify before sharing" if warn else ""))
+        return 0
+    if a.action == "import":
+        gold, problems = R.import_review(a.path, a.out, tab or _ontology("default"))
+        print(f"{len(gold)} reviewed note(s)" + (f" -> {a.out}" if a.out else ""))
+        for p in problems:
+            print("  problem:", p)
+        return 1 if problems else 0
+    r = R.score(a.path)
+    print(f"reviewed {r['reviewed']} notes, {r['exact_notes']} exactly right; precision {r['precision']:.2f} "
+          f"recall {r['recall']:.2f} F1 {r['f1']:.2f} MCC {r['mcc']:.2f}")
+    if r["coder_added"]:
+        print("  coder added:  ", ", ".join(f"{c} x{n}" for c, n in r["coder_added"]))
+    if r["coder_removed"]:
+        print("  coder removed:", ", ".join(f"{c} x{n}" for c, n in r["coder_removed"]))
+    return 0
+
+
 def cmd_demo_decode(a):
     from .demo import run_demo
     run_demo(seed=a.seed)
@@ -366,6 +395,17 @@ def main(argv=None):
     s.add_argument("--lexicon")
     s.add_argument("--rules")
     s.set_defaults(fn=cmd_ontology)
+    s = sub.add_parser("review", help="coder review: export suggestions, import coder decisions, score")
+    s.add_argument("action", choices=["export", "import", "score"])
+    s.add_argument("path", help="export: notes (.txt, blank-line separated, or .jsonl); import/score: review CSV")
+    s.add_argument("--out", help="export: review CSV to write; import: gold JSONL to write")
+    s.add_argument("--setting", choices=["outpatient", "inpatient"], default="outpatient")
+    s.add_argument("--rules")
+    s.add_argument("--lexicon")
+    s.add_argument("--ontology", nargs="?", const="default")
+    s.add_argument("--index", action="store_true")
+    s.add_argument("--block-phi", action="store_true", help="refuse notes with PHI warnings")
+    s.set_defaults(fn=cmd_review)
     s = sub.add_parser("demo-decode", help="offline constrained-decoding demo (needs torch + transformers)")
     s.add_argument("--seed", type=int, default=0)
     s.set_defaults(fn=cmd_demo_decode)

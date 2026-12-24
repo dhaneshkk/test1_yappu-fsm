@@ -491,14 +491,28 @@ Tabular facts, not a rule. Synonym suggestions come from inclusion terms. They a
 suggestions, because an inclusion term can be broader than the lexicon entry: R51.9's
 inclusion term "facial pain" is not a headache synonym.
 
-Not covered yet: Excludes2 and Code also (loaded but unused), the Alphabetic Index ("see"
-entries, default codes), and the browser tutorial's rule engine (it has no family condition or
-Tabular facts). The ASP backend does not take `--ontology`.
+**The other Tabular notes.**
+
+* **Manifestation codes.** A code whose title (or an ancestor's) reads "... in diseases
+  classified elsewhere" (214 Tabular entries) gets a `manif/2` fact. Rule `TAB_MANIF` makes
+  it never first-listed (I.A.13). Together with "Code first" this gives G30.9 before F02.80.
+* **Code also** (678 notes) names a code to add when the condition is documented, with no
+  order. It becomes a **REVIEW** hint on the report while no final code satisfies it, for
+  example `I16.0: Code also at I16: any identified hypertensive disease (I10-I15, I1A)`. The hint
+  disappears once I10 is coded.
+* **Excludes2** (2,187 notes) says both codes may be reported together. When a rule, or the
+  Tabular's own Excludes1 from the other side, reports two codes as a conflict and the Tabular
+  also has an Excludes2 for the pair, the report says so. J01 and J32 are an example: acute and
+  chronic sinusitis.
+
+On the official set, 13 rows are now carried out by the Tabular, the lexicon or the linker
+(`implemented_by`), each with a test. Not covered yet: the browser tutorial's rule engine has no
+Tabular facts, and the ASP backend does not take `--ontology`.
 
 ### Lexicon from the Alphabetic Index (`--index`)
 
 `yappu ontology fetch` also builds a linker lexicon from the ICD-10-CM Alphabetic Index in the same
-CDC zip: 199,431 phrases, about 15 s. `yappu_fsm/ontology/index.py` explains the conversion:
+CDC zip: 482,809 phrases, about 15 s. `yappu_fsm/ontology/index.py` explains the conversion:
 
 * **Phrases.** Modifiers go in front of the main term: "Disease, kidney, chronic" becomes
   "chronic kidney disease". The builder also handles alternatives ("Infarct, infarction",
@@ -525,28 +539,74 @@ yappu code "Gout and iron deficiency anemia. Nausea with vomiting." --index --ru
 #   final codes: M10.9, D50.9, R11.2      (R11.2 from the Index 'with' combination rule)
 ```
 
+Since the first version the builder also handles:
+
+* nonessential modifiers in front of the term ("Sinusitis (chronic)" → "chronic sinusitis");
+* three-modifier paths ("acute systolic heart failure", I50.21);
+* "in" / "due to" paths, with bracketed manifestation codes ("dementia in Alzheimer's
+  disease" → G30.9 + F02.80, "anemia in neoplastic disease" → D63.0);
+* "see" references at every depth ("sickle-cell anemia" → D57.1, "cholelithiasis" → K80.20);
+* "and (on) chronic" combination entries ("acute on chronic systolic heart failure" → I50.23);
+* trailing qualifiers ("chronic kidney disease stage 3a" → N18.31);
+* the bilateral rule (I.B.13): with no bilateral code, assign both sides;
+* "Note:" terms in the XML, attached to the term they continue.
+
+The linker splits "acute on chronic X" into "acute X" and "chronic X", acute first, when the
+lexicon has both and no combination entry (I.B.8). A more specific finding ("chronic kidney
+disease stage 3a") also counts as each rule concept whose words it contains, so DM_CKD and
+HTN_CKD still fire and the stage code is kept: E11.22, I12.9, N18.31.
+
 Code-level gold sets (`gold_codes_index*.jsonl`) contain notes about conditions that are **not**
-in the curated lexicon. Every gold code was written by hand and checked against the Tabular
-List description, not looked up in the Index. The held-out set was written after the last change
-to the builder and scored once. The Tabular check also caught one of my codes being out of date:
-in FY2027, plantar fasciitis (M72.2) is split by foot.
+in the curated lexicon. Every gold code was written by hand and checked against its Tabular
+description, not looked up in the Index. The Tabular check also caught my own outdated codes:
+plantar fasciitis (M72.2) is split by foot in FY2027, and chronic otitis externa is H60.60, not
+H60.90.
 
 | set | pipeline | precision | recall | F1 | MCC | ms/note |
 |---|---|---|---|---|---|---|
-| dev (40 notes) | curated linker | 0.00 | 0.00 | 0.00 | 0.00 | 0.9 |
-| dev | Index linker | 0.87 | 0.87 | 0.87 | 0.87 | 0.7 |
-| dev | Index linker + rules + Tabular | 0.92 | 0.90 | 0.91 | 0.91 | 18 |
-| held-out (25 notes) | curated linker | 0.67 | 0.08 | 0.14 | 0.22 | 0.7 |
-| held-out | Index linker | 0.86 | 0.76 | 0.81 | 0.80 | 0.6 |
-| held-out | Index linker + rules + Tabular | 0.86 | 0.76 | 0.81 | 0.80 | 16 |
+| dev (40 notes) | curated linker | 0.00 | 0.00 | 0.00 | 0.00 | 0.3 |
+| dev | Index linker | 0.87 | 0.87 | 0.87 | 0.87 | 0.4 |
+| dev | Index linker + rules + Tabular | 0.92 | 0.90 | 0.91 | 0.91 | 10 |
+| held-out 1 (25 notes) | curated linker | 0.67 | 0.08 | 0.14 | 0.22 | 0.1 |
+| held-out 1 | Index linker | 0.91 | 0.80 | 0.85 | 0.85 | 0.3 |
+| held-out 2 (25 notes) | curated linker | 0.00 | 0.00 | 0.00 | 0.00 | 0.1 |
+| held-out 2 | Index linker, **first score** | 0.74 | 0.56 | 0.64 | 0.63 | 0.4 |
+| held-out 2 | Index linker, after the "see" and qualifier fixes | 0.80 | 0.64 | 0.71 | 0.71 | 0.4 |
 
-On the old entity-level gold sets the Index linker scores the same MCC as the curated one. The
-only difference is a correct finding those sets never annotated ("Sister had breast pain").
-The held-out misses show where the Index phrasing and a note's phrasing differ: "Bell's palsy"
-became G83.9 (paralysis) instead of G51.0, "anemia in CKD" became D64.9 instead of D63.1, and
-"plantar fasciitis" became the wrong M67 code. Tinnitus, shingles and conjunctivitis were not
-found at all. Rules and Tabular facts add 15 ms per note, because per-note Tabular facts are
-computed against the codes of all 137 combination rules.
+How to read these numbers:
+
+* **Held-out 1** was scored once at 0.81 F1. One later builder change ("in" paths) fixes one of
+  its misses, so its current 0.85 is no longer a clean held-out number.
+* **Held-out 2** was written after all of those changes and first scored at F1 **0.64**. That
+  score showed two general bugs ("see" references below the main term, and trailing
+  qualifiers); fixing them gives 0.71. So the honest generalisation estimate is about
+  **0.64–0.81**, and the next held-out set should be scored once and left alone.
+* **Remaining misses** are mostly phrasings the Index doesn't produce: "Bell's palsy" (G83.9
+  instead of G51.0), "lumbar radiculopathy" (M54.10 instead of M54.16), "hepatic steatosis"
+  (E88.89 instead of K76.0), "bacterial vaginosis" (missing B96.89), tinnitus, conjunctivitis,
+  and personal or family history of conditions outside the lexicon.
+
+### Coder review: real notes, a certified coder, a gold set (`yappu review`)
+
+The gold sets above were written by me. The number that matters comes from real
+(de-identified) notes coded by a certified coder. `yappu review` builds that loop:
+
+```bash
+yappu review export notes.txt --out review.csv --ontology --index   # notes separated by blank lines, or .jsonl
+#   columns: note_id, note, suggested_codes, suggestions (code, Tabular description, where it came from:
+#   "from 'chronic kidney disease stage 3a'; rule DM_CKD"), review_hints (Code also, Excludes2,
+#   7th character, conflicts), phi_warnings, coder_codes, coder_comment, reviewer
+#   (+ review.proofs.jsonl with the full proof of every note)
+# the coder fills coder_codes:  "="  accept,  "none",  "E11.22 I12.9 N18.31",  or edits "-Z87.891 +F17.210"
+yappu review score review.csv        # precision / recall / F1 / MCC of the suggestions; codes the coder added or removed
+yappu review import review.csv --out yappu_fsm/data/gold_codes_reviewed.jsonl   # checks every code is billable FY2027
+```
+
+`phi_scan` warns about text that looks like PHI: dates, phone numbers, e-mail, record numbers,
+SSNs, ages over 89, names after titles, ZIP codes, URLs. `--block-phi` refuses such notes. It is
+a warning, not a de-identifier: notes must be de-identified, for example to the HIPAA Safe
+Harbor standard, before they are exported, and a person checks. The import step reports any
+PHI warnings that were not cleared.
 
 ### ASP backend (clingo)
 

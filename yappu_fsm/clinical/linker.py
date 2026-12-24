@@ -225,9 +225,26 @@ class ClinicalLinker:
         return hit
 
     # ------------------------------------------------------------------ text
+    def _acute_on_chronic(self, text: str) -> str:
+        """Guideline I.B.8: a condition described as both acute and chronic, with separate
+        'acute X' and 'chronic X' entries, is coded twice, acute first. A combination entry
+        ('acute on chronic systolic heart failure') wins when the lexicon has one."""
+        def rep(m):
+            words = m.group(2).split()
+            for n in range(min(5, len(words)), 0, -1):
+                x = " ".join(words[:n]).lower()
+                if f"acute on chronic {x}" in self.lexicon or f"acute and chronic {x}" in self.lexicon:
+                    return m.group(0)
+                if f"acute {x}" in self.lexicon and f"chronic {x}" in self.lexicon:
+                    rest = " ".join(words[n:])
+                    return f"acute {x} and chronic {x}" + (f" {rest}" if rest else "")
+            return m.group(0)
+        return re.sub(r"\bacute (on|and) chronic ((?:[a-z']+ ?){1,6})", rep, text, flags=re.IGNORECASE)
+
     def expand_abbreviations(self, text: str) -> str:
         for pat, rep, cs in self.ABBREVIATIONS + self.SYNONYMS:
             text = re.sub(pat, rep, text, flags=0 if cs else re.IGNORECASE)
+        text = self._acute_on_chronic(text)
         return text
 
     def split_clauses(self, text: str) -> List[str]:
