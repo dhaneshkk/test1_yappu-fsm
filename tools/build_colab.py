@@ -147,7 +147,8 @@ if _idx is None:
 else:
     _IL = index_linker(LEX, _idx.entries)
     print(f"{len(_idx.entries):,} Index phrases; e.g.", [(f.entity, f.codes) for f in _IL.process("Kidney stone. Acute cystitis.")])
-    for _g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl", "gold_codes_index_heldout2.jsonl"):
+    for _g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl", "gold_codes_index_heldout2.jsonl",
+              "gold_codes_index_heldout3.jsonl"):
         for _name, _lk in (("curated", ClinicalLinker(LEX)), ("curated + Index", _IL)):
             _r = evaluate_codes(lambda n: ClinicalLinker.allowed_codes(_lk.process(n)), data_path(_g))
             print(f"  {_g:32s} {_name:16s} F1={_r['f1']:.2f} MCC={_r['mcc']:.2f}")

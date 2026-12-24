@@ -55,15 +55,24 @@ const RJ = require({json.dumps(str(RULES_JS))});
 const d = {json.dumps(d, ensure_ascii=False)};
 const out = {{normal: [], ablation: {{}}}};
 for (const n of d.notes) for (const s of ["outpatient", "inpatient"]) {{
-  const r = RJ.code(d.clauses, n.facts[s], n.findings);
-  out.normal.push({{codes: r.codes, blocked: r.blocked, conflicts: r.conflicts}});
+  const r = RJ.code(d.clauses, n.facts[s], n.findings, new Set(), d.tabular);
+  const o = {{codes: r.codes, blocked: r.blocked, conflicts: r.conflicts}};
+  if (r.incomplete.length) o.incomplete = r.incomplete;
+  if (r.hints.length) o.hints = r.hints;
+  out.normal.push(o);
 }}
 for (const rid of Object.keys(d.ablation)) {{
   out.ablation[rid] = {{}};
-  for (const n of d.notes) out.ablation[rid][n.note] = RJ.code(d.clauses, n.facts.inpatient, n.findings, new Set([rid])).codes;
+  for (const n of d.notes) out.ablation[rid][n.note] = RJ.code(d.clauses, n.facts.inpatient, n.findings, new Set([rid]), d.tabular).codes;
 }}
 console.log(JSON.stringify(out));"""
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
+        fh.write(script)     # too large for `node -e` once the Tabular notes are in
+    try:
+        out = json.loads(subprocess.run(["node", fh.name], capture_output=True, text=True, check=True).stdout)
+    finally:
+        pathlib.Path(fh.name).unlink()
     expected = [n["expected"][s] for n in d["notes"] for s in ("outpatient", "inpatient")]
     assert out["normal"] == expected
     assert out["ablation"] == d["ablation"]

@@ -245,7 +245,7 @@ class RuleCoder:
         final = [renamed.get(c, c) for c in final]
         blocked = {f[2]: explain(f) for f in m.query("blocked") if ("code", PATIENT, f[2]) in m.facts}
         conflicts, seen_pairs = [], set()
-        for f in m.query("conflict"):                 # an Excludes1 pair is often noted at both codes
+        for f in sorted(m.query("conflict"), key=lambda f: tuple(sorted(f[2:4])) + tuple(f[2:4])):                 # an Excludes1 pair is often noted at both codes
             if frozenset(f[2:4]) not in seen_pairs:
                 seen_pairs.add(frozenset(f[2:4]))
                 conflicts.append((f[2], f[3], explain(f)))

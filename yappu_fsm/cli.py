@@ -53,6 +53,8 @@ def _ontology(arg):
 
 def _coder(lexicon, rules, backend="datalog", ontology=None, index=False):
     from .rules import RuleCoder
+    if backend == "asp":
+        from .rules.asp import AspRuleCoder as RuleCoder      # same rules, Tabular facts and proofs on clingo
     rules = data_path("icd10cm_rules.ace") if rules in (None, "default") else rules
     if index:
         from pathlib import Path as _P
@@ -64,11 +66,6 @@ def _coder(lexicon, rules, backend="datalog", ontology=None, index=False):
         text = _P(rules).read_text(encoding="utf-8") if _P(str(rules)).exists() else rules
         text += "\n" + "\n".join(combination_rules(idx.combinations, merge(cur, idx.entries), tab))
         return RuleCoder(_linker(lexicon, index=True), text, ontology=ontology)
-    if backend == "asp":
-        if ontology is not None:
-            raise SystemExit("--ontology is supported by the Datalog backend only")
-        from .rules.asp import AspRuleCoder
-        return AspRuleCoder(_linker(lexicon), rules)
     return RuleCoder(_linker(lexicon), rules, ontology=ontology)
 
 
