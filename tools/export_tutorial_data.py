@@ -186,10 +186,11 @@ def ontology_data():
     coder = RuleCoder(ClinicalLinker(LEX), data_path("icd10cm_rules.ace"), ontology=tab)
     examples = []
     for n in ["T1DM and T2DM both listed. Mild NPDR OD.", "Septic shock. Sepsis. Long term insulin use. T2DM.",
-              "Former smoker, current smoker. HTN and heart failure."]:
+              "Former smoker, current smoker. HTN and heart failure.", "Hypertensive urgency.",
+              "Acute sinusitis. Chronic sinusitis."]:
         r = coder.code(n)
         examples.append({"note": n, "codes": r.codes, "conflicts": [[a, b] for a, b, _ in r.conflicts],
-                         "report": r.report()})
+                         "hints": r.hints, "report": r.report()})
     return {"year": tab.year, "show": show, "examples": examples}
 
 
@@ -205,7 +206,7 @@ def index_data(sample=2500, seed=5):
     L = index_linker(LEX, idx.entries)
     curated = ClinicalLinker(LEX)
     scores = {}
-    for g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl"):
+    for g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl", "gold_codes_index_heldout2.jsonl"):
         scores[g] = {}
         for name, lk in (("curated", curated), ("index", L)):
             r = evaluate_codes(lambda n: ClinicalLinker.allowed_codes(lk.process(n)), data_path(g))
@@ -215,11 +216,13 @@ def index_data(sample=2500, seed=5):
     rng = random.Random(seed)
     keys = sorted(k for k in idx.entries if " " in k and len(k) < 48)
     pick = set(rng.sample(keys, min(sample, len(keys))))
-    for g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl"):
+    for g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl", "gold_codes_index_heldout2.jsonl"):
         for line in pathlib.Path(data_path(g)).read_text(encoding="utf-8").splitlines():
             for f in L.process(json.loads(line)["note"]):
                 pick.add(f.entity)
-    pick |= {"chronic kidney disease", "acute appendicitis", "iron deficiency anemia", "kidney stone", "smoker"}
+    pick |= {"chronic kidney disease", "acute appendicitis", "iron deficiency anemia", "kidney stone", "smoker",
+             "chronic kidney disease stage 3a", "acute on chronic systolic heart failure",
+             "dementia in alzheimer's disease", "anemia in neoplastic disease", "sickle-cell anemia"}
     entries = {k: idx.entries[k] for k in sorted(pick) if k in idx.entries}
     return {"n_entries": len(idx.entries), "n_combinations": len(idx.combinations), "sample": entries,
             "stats": dict(idx.stats), "scores": scores}

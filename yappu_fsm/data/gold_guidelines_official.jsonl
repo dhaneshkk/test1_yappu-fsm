@@ -3,9 +3,9 @@
 {"section": "I.A.4", "english": "The placeholder X must be used where a code requires it, or the code is invalid.", "ace": null, "why": "needs_language"}
 {"section": "I.A.9.b", "english": "Unspecified codes are for when the record lacks the detail needed for a more specific code.", "ace": null, "why": "not_a_rule"}
 {"section": "I.A.12.a", "english": "An Excludes1 note means the two codes should not be used together, unless the conditions are unrelated.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:excludes1"}
-{"section": "I.A.12.b", "english": "An Excludes2 note means both codes may be used together when appropriate.", "ace": null, "why": "needs_ontology"}
+{"section": "I.A.12.b", "english": "An Excludes2 note means both codes may be used together when appropriate.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:excludes2"}
 {"section": "I.A.13", "english": "In etiology/manifestation pairs, the underlying condition is sequenced first.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:code_first"}
-{"section": "I.A.13", "english": "Manifestation codes titled 'in diseases classified elsewhere' are never first-listed.", "ace": null, "why": "needs_language"}
+{"section": "I.A.13", "english": "Manifestation codes titled 'in diseases classified elsewhere' are never first-listed.", "ace": null, "why": "needs_language", "implemented_by": "tabular:manifestation"}
 {"section": "I.A.14", "english": "The word 'and' in a code title may mean either 'and' or 'or'.", "ace": null, "why": "not_a_rule"}
 {"section": "I.A.15", "english": "'With' or 'in' presumes a causal link unless documentation says the conditions are unrelated.", "ace": null, "why": "needs_language"}
 {"section": "I.A.18", "english": "When a condition is documented without qualifiers such as acute or chronic, assign the default code.", "ace": null, "why": "needs_ontology"}
@@ -17,13 +17,13 @@
 {"section": "I.B.6", "english": "Symptoms not routinely associated with the disease are coded when present.", "ace": null, "why": "needs_ontology"}
 {"section": "I.B.7", "english": "'Use additional code' means add a secondary code if known.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:use_additional"}
 {"section": "I.B.7", "english": "'Code first' means sequence the underlying condition first if known.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:code_first"}
-{"section": "I.B.8", "english": "If an acute and a chronic form have separate Index subentries at the same level, code both, acute first.", "ace": null, "why": "needs_ontology"}
+{"section": "I.B.8", "english": "If an acute and a chronic form have separate Index subentries at the same level, code both, acute first.", "ace": null, "why": "needs_ontology", "implemented_by": "linker:acute_chronic"}
 {"section": "I.B.9", "english": "Use a combination code alone when it fully captures the diagnosis.", "ace": null, "why": "needs_ontology"}
 {"section": "I.B.10", "english": "For sequelae, code the residual condition first and the sequela second.", "ace": null, "why": "needs_language"}
 {"section": "I.B.10", "english": "The acute-phase code is never used with the late effect.", "ace": null, "why": "needs_language"}
 {"section": "I.B.11", "english": "For an impending or threatened condition that did not occur, code the underlying condition.", "ace": null, "why": "needs_language"}
 {"section": "I.B.12", "english": "Each unique code is reported only once per encounter.", "ace": null, "why": "not_a_rule"}
-{"section": "I.B.13", "english": "For a bilateral condition without a bilateral code, assign both the left and the right code.", "ace": null, "why": "needs_ontology"}
+{"section": "I.B.13", "english": "For a bilateral condition without a bilateral code, assign both the left and the right code.", "ace": null, "why": "needs_ontology", "implemented_by": "lexicon:bilateral"}
 {"section": "I.B.14", "english": "Code assignment is based on the documentation of the patient's provider.", "ace": null, "why": "not_a_rule"}
 {"section": "I.B.16", "english": "A complication code requires provider-documented cause and effect between the care and the condition.", "ace": null, "why": "needs_language"}
 {"section": "I.B.17", "english": "A borderline diagnosis documented at discharge is coded as confirmed.", "ace": null, "why": "needs_language"}
@@ -51,7 +51,7 @@
 {"section": "I.C.1.g.1(h)", "english": "For an asymptomatic positive COVID test with no provider diagnosis, query the provider.", "ace": null, "why": "not_a_rule"}
 {"section": "I.C.1.g.1(m)", "english": "Do not assign U09.9 for manifestations of an active COVID-19 infection.", "ace": "If the code U07.1 is assigned then the code U09.9 is not assigned.", "why": "rule"}
 {"section": "I.C.2.a", "english": "If chemotherapy is the chief reason for the encounter, use a Z51 code first.", "ace": null, "why": "needs_language"}
-{"section": "I.C.2.c.1", "english": "Anemia from malignancy treated alone: malignancy first, then D63.0.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.2.c.1", "english": "Anemia from malignancy treated alone: malignancy first, then D63.0.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:code_first"}
 {"section": "I.C.2.d", "english": "An excised primary malignancy with no further treatment or evidence uses a Z85 code.", "ace": null, "why": "needs_ontology"}
 {"section": "I.C.2.d", "english": "A history of colon cancer is coded Z85.038.", "ace": "If the patient has a history of a colon-cancer then the code Z85.038 is assigned.", "why": "rule"}
 {"section": "I.C.2.g", "english": "Symptoms of a known malignancy cannot replace it as principal diagnosis.", "ace": null, "why": "needs_language"}
@@ -71,7 +71,7 @@
 {"section": "I.C.9.a.3", "english": "Hypertension with both heart failure and CKD goes to I13.0, not I11.0 or I12.9.", "ace": "If the patient has a hypertension and the patient has a heart-failure and the patient has a chronic-kidney-disease then the code I13.0 is assigned and the code I11.0 is not assigned and the code I12.9 is not assigned.", "why": "rule"}
 {"section": "I.C.9.a.6", "english": "Secondary hypertension needs a code for the underlying cause plus an I15 code.", "ace": null, "why": "needs_ontology"}
 {"section": "I.C.9.a.7", "english": "Elevated blood pressure without a diagnosis of hypertension is coded R03.0.", "ace": "If the patient has a elevated-blood-pressure and the patient does not have a hypertension then the code R03.0 is assigned.", "why": "rule"}
-{"section": "I.C.9.a.10", "english": "Hypertensive urgency uses I16.0, plus the code for the underlying hypertension.", "ace": null, "why": "needs_ontology"}
+{"section": "I.C.9.a.10", "english": "Hypertensive urgency uses I16.0, plus the code for the underlying hypertension.", "ace": null, "why": "needs_ontology", "implemented_by": "tabular:code_also"}
 {"section": "I.C.9.a.12", "english": "A code for the specific type of existing hypertension is sequenced first, if known.", "ace": null, "why": "needs_ontology"}
 {"section": "I.C.9.e.1", "english": "I21 codes may be reported for up to four weeks after a myocardial infarction.", "ace": null, "why": "needs_language"}
 {"section": "I.C.9.e.1", "english": "An old myocardial infarction is coded I25.2.", "ace": "If the patient has a history of a myocardial-infarction then the code I25.2 is assigned.", "why": "rule"}

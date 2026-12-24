@@ -122,7 +122,8 @@ def test_save_load(lex, tmp_path):
 
 
 @pytest.mark.skipif(load_default_index() is None, reason="Index lexicon not built (yappu ontology fetch)")
-@pytest.mark.parametrize("gold,min_f1", [("gold_codes_index.jsonl", 0.85), ("gold_codes_index_heldout.jsonl", 0.78)])
+@pytest.mark.parametrize("gold,min_f1", [("gold_codes_index.jsonl", 0.85), ("gold_codes_index_heldout.jsonl", 0.78),
+                                         ("gold_codes_index_heldout2.jsonl", 0.6)])
 def test_full_index_lexicon_on_code_gold(gold, min_f1):
     curated = load_lexicon(data_path("icd10cm_example_lexicon.json"))
     L = index_linker(curated, load_default_index().entries)
@@ -133,9 +134,30 @@ def test_full_index_lexicon_on_code_gold(gold, min_f1):
 def test_code_gold_sets_are_billable(tab):
     from yappu_fsm.ontology.tabular import default_path, Tabular
     full = Tabular.load(default_path()) if default_path().exists() else None
-    for g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl"):
+    for g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl", "gold_codes_index_heldout2.jsonl"):
         for l in open(data_path(g), encoding="utf-8"):
             r = json.loads(l)
             assert isinstance(r["codes"], list)
             if full is not None:
                 assert all(full.billable(c) for c in r["codes"]), r
+
+
+
+def test_in_paths_manifestation_and_see(tab):
+    xml = INDEX.replace("</letter>\n<letter><title>H</title>", """</letter>
+<letter><title>A</title>
+ <mainTerm><title>Anemia</title><code>D64.9</code>
+  <term level="1"><title>in<nemod>(due to)</nemod></title>
+   <term level="2"><title>neoplastic disease</title><code>D63.0</code></term>
+   <term level="2"><title>chronic kidney disease</title><see>Diabetes, type 2</see></term></term>
+ </mainTerm>
+ <mainTerm><title>Dementia</title><code>F03.90</code>
+  <term level="1"><title>in</title>
+   <term level="2"><title>Alzheimer's disease</title><code>G30.9</code><manif>F02.80</manif></term></term>
+ </mainTerm>
+</letter>
+<letter><title>H</title>""")
+    lex = build_lexicon(parse_index(io.BytesIO(xml.encode())), tab).entries
+    assert lex["anemia in neoplastic disease"] == {"PRESENT_UNSPECIFIED": "D63.0"}
+    assert lex["dementia in alzheimer's disease"] == {"PRESENT_UNSPECIFIED": ["G30.9", "F02.80"]}
+    assert lex["anemia in chronic kidney disease"]["PRESENT_UNSPECIFIED"] == "E11.9"      # 'see' resolved later

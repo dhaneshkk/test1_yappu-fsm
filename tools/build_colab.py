@@ -147,10 +147,23 @@ if _idx is None:
 else:
     _IL = index_linker(LEX, _idx.entries)
     print(f"{len(_idx.entries):,} Index phrases; e.g.", [(f.entity, f.codes) for f in _IL.process("Kidney stone. Acute cystitis.")])
-    for _g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl"):
+    for _g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl", "gold_codes_index_heldout2.jsonl"):
         for _name, _lk in (("curated", ClinicalLinker(LEX)), ("curated + Index", _IL)):
             _r = evaluate_codes(lambda n: ClinicalLinker.allowed_codes(_lk.process(n)), data_path(_g))
             print(f"  {_g:32s} {_name:16s} F1={_r['f1']:.2f} MCC={_r['mcc']:.2f}")
+# coder review: export suggestions for a coder, then score the coder's decisions
+from yappu_fsm import review as _rv
+import csv as _csv, tempfile as _tf
+_d = pathlib.Path(_tf.mkdtemp())
+(_d / "notes.txt").write_text("T2DM and CKD. HTN.\n\nCough. Fever.\n\nSeen 03/14/2026 by Dr. Smith. Gout.\n")
+_rows = _rv.export(_rv.read_notes(_d / "notes.txt"), RuleCoder(ClinicalLinker(LEX), data_path("icd10cm_rules.ace"), ontology=_tab),
+                   _d / "review.csv", ontology=_tab)
+print("review sheet:", [(r["suggested_codes"], r["phi_warnings"]) for r in _rows])
+_rows = list(_csv.DictReader(open(_d / "review.csv")))
+_rows[0]["coder_codes"], _rows[1]["coder_codes"] = "=", "-R50.9"          # a coder's decisions
+with open(_d / "review.csv", "w", newline="") as _f:
+    _w = _csv.DictWriter(_f, fieldnames=_rows[0].keys()); _w.writeheader(); _w.writerows(_rows)
+print("score vs coder:", {k: v for k, v in _rv.score(_d / "review.csv").items() if k in ("reviewed", "precision", "recall", "mcc")})
 _fc = RuleCoder(ClinicalLinker(LEX), data_path("icd10cm_rules.ace"), ontology=_tab)
 for _n in ["HTN and CKD.", "HTN. CKD not related to hypertension.", "Severe sepsis. Sepsis.",
            "Rt femoral neck fracture, initial encounter.", "Femoral neck fracture."]:

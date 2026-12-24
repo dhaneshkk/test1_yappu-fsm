@@ -85,6 +85,7 @@ class CodingResult:
     facts: List[Fact]
     setting: str
     incomplete: List[str] = field(default_factory=list)   # codes that still need a 7th character
+    hints: List[str] = field(default_factory=list)        # Tabular 'Code also' / Excludes2 notes for review
 
     def report(self) -> str:
         out = [f"setting: {self.setting}", "final codes: " + (", ".join(self.codes) or "(none)")]
@@ -93,6 +94,8 @@ class CodingResult:
             out += ["  " + l for l in self.proofs[c]]
         for c in self.incomplete:
             out.append(f"\nINCOMPLETE {c}: needs a 7th character (no rule chose one for this encounter)")
+        for h in self.hints:
+            out.append(f"\nREVIEW {h}")
         for c, proof in self.blocked.items():
             out.append(f"\nblocked {c}:")
             out += ["  " + l for l in proof]
@@ -142,6 +145,11 @@ class RuleCoder:
         self._kind = (lambda c: ontology.kind(c) if c in ontology else code_kind(c)) if ontology is not None else code_kind
         self._member = (lambda c, f: ontology.in_family(c, f)) if ontology is not None else (lambda c, f: c.startswith(f))
         self._code_fact_cache: Dict[str, List[Fact]] = {}
+        # concepts the rules talk about: a more specific finding ("chronic kidney disease stage 3a",
+        # from the Index) also counts as each of them whose words it contains
+        lex_concepts = {concept(e) for e in self.linker.lexicon}
+        self.rule_concepts = sorted({a for r in self.program.rules for lit in [r.head] + r.body for a in lit.args
+                                     if isinstance(a, str) and a in lex_concepts})
         self._static_facts = self._per_code_facts(self.rule_codes) + \
             (ontology.facts(self.rule_codes, PATIENT) if ontology is not None else [])
 
@@ -185,18 +193,23 @@ class RuleCoder:
             facts.append(("encounter", PATIENT, enc))
         for f in findings:
             c = concept(f.entity)
-            facts.append((PRED[f.assertion], PATIENT, c))
-            if f.laterality in SIDE:
-                facts.append(("side", PATIENT, c, SIDE[f.laterality]))
+            words = c.split("-")
+            broader = [rc for rc in self.rule_concepts if rc != c and _contains(words, rc.split("-"))]
+            for x in [c] + broader:
+                facts.append((PRED[f.assertion], PATIENT, x))
+                if f.laterality in SIDE:
+                    facts.append(("side", PATIENT, x, SIDE[f.laterality]))
             for code in self._candidates(f):
-                facts.append(("candidate", PATIENT, c, code))
+                for x in [c] + broader:
+                    facts.append(("candidate", PATIENT, x, code))
             for code in f.codes:                     # codes the linker assigned directly
                 facts.append(("code", PATIENT, code))
             cm = self.linker.lexicon.get(f.entity, {})
             base = cm.get(f"SEVENTH_{f.laterality}") or cm.get("SEVENTH_UNSPECIFIED")
             if isinstance(base, str) and f.assertion in ("PRESENT", "HISTORICAL"):
                 facts += [("code", PATIENT, base), ("needs7", PATIENT, base)]
-        facts += [(rel, PATIENT, x, y) for rel, x, y in relations(findings)]
+        widen = lambda c: [c] + [rc for rc in self.rule_concepts if rc != c and _contains(c.split("-"), rc.split("-"))]
+        facts += [(rel, PATIENT, xx, yy) for rel, x, y in relations(findings) for xx in widen(x) for yy in widen(y)]
         note_codes = {f[3] for f in facts if f[0] == "candidate"} | {f[2] for f in facts if f[0] == "code"}
         seen, out = set(), []
         for x in facts + self.code_facts(note_codes):
@@ -236,10 +249,17 @@ class RuleCoder:
             if frozenset(f[2:4]) not in seen_pairs:
                 seen_pairs.add(frozenset(f[2:4]))
                 conflicts.append((f[2], f[3], explain(f)))
+        hints: List[str] = []
+        if self.ontology is not None:
+            hints = self.ontology.code_also_hints(final)
+            # a hand-written conflict between codes the Tabular lets you report together
+            for a, b, _ in conflicts:
+                for x, y, note in self.ontology.excludes2_pairs([a], [b]) + self.ontology.excludes2_pairs([b], [a]):
+                    hints.append(f"{a}/{b}: reported as a conflict, but the Tabular also allows both ({note})")
         back = {v: k for k, v in renamed.items()}
         proofs = {c: explain(("final", PATIENT, back.get(c, c))) + (
             [l for l in explain(("ext", PATIENT, back[c], ext[back[c]]))] if c in back else []) for c in final}
-        return CodingResult(final, blocked, conflicts, proofs, findings, facts, setting, incomplete)
+        return CodingResult(final, blocked, conflicts, proofs, findings, facts, setting, incomplete, hints)
 
 
     def _base_order(self, codes: List[str], findings: Sequence[Finding], m) -> List[str]:
@@ -285,6 +305,11 @@ def _walk(m, fact, seen=None):
         if u[0] != "not":
             out += _walk(m, u, seen)
     return out
+
+
+def _contains(words: List[str], sub: List[str]) -> bool:
+    n = len(sub)
+    return 0 < n < len(words) + 1 and any(words[i:i + n] == sub for i in range(len(words) - n + 1))
 
 
 def compose_seventh(base: str, ch: str) -> str:

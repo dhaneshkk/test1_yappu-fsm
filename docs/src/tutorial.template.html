@@ -682,6 +682,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 14px; max-width: 66ch
   <div class="prose">
     <p>The CDC publishes the ICD-10-CM Tabular List as XML, and it is public domain. It holds the hierarchy, the 7th characters, and the instructional notes of every code, which a code inherits from its category, section and chapter. <code>yappu ontology fetch</code> loads all of it in about 3 s. The billable codes it derives match the FY2027 code file exactly: 74,879 of them, checked in both directions.</p>
     <p>Two kinds of note become Datalog facts for the codes a note can produce. <b>Excludes1</b> notes become conflicts, with the note text in the proof. <b>Code first</b> and <b>Use additional code</b> notes become ordering. Two family rules (<code>the code C is in E11.3</code>) plus these facts give the same codes as 16 hand-written rules. The Tabular also catches a conflict the hand rules missed: E10.9 with E11.3291.</p>
+    <p>The rest of the notes are used too. A <b>manifestation</b> code ("… in diseases classified elsewhere") is never first-listed. <b>Code also</b> becomes a review hint until the named code is present. <b>Excludes2</b> is reported when a conflict involves codes the Tabular also lets you report together; the Tabular's own notes for acute and chronic sinusitis disagree.</p>
   </div>
   <div class="bench">
     <h4>Code explorer (FY<span id="tabYear"></span>)</h4>
@@ -705,7 +706,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 14px; max-width: 66ch
     <input id="ixIn" value="kidney stone" style="width:100%; font:15px var(--f-mono)" aria-label="phrase">
     <div id="ixOut" class="mono" style="margin-top:8px; font-size:14px" aria-live="polite"></div>
   </div>
-  <div class="bench"><h4>Code-level scores</h4><div id="ixScores"></div><details style="margin-top:8px"><summary>Held-out misses</summary><div id="ixErr" class="mono" style="font-size:13px"></div></details></div>
+  <div class="bench"><h4>Code-level scores</h4><div id="ixScores"></div><details style="margin-top:8px"><summary>Held-out 2 misses</summary><div id="ixErr" class="mono" style="font-size:13px"></div></details></div>
 </section>
 
 <!-- ══════════════ 12 RUN ══════════════ -->
@@ -1387,7 +1388,7 @@ function drawTabular() {
   Object.keys(O.show).forEach((c) => $("#tabCode").appendChild(el("option", { value: c }, c)));
   const show = () => ($("#tabShow").textContent = O.show[$("#tabCode").value]);
   $("#tabCode").onchange = show; show();
-  $("#tabEx").innerHTML = O.examples.map((e) => `<div style="margin-bottom:14px"><b style="font:700 15px var(--f-display)">${esc(e.note)}</b><div class="row" style="margin:6px 0">${e.codes.map((c) => `<span class="codechip">${esc(c)}</span>`).join("")}</div>${e.conflicts.length ? `<div style="color:var(--bad); font:14px var(--f-display)">⚠ Excludes1: ${e.conflicts.map((p) => p.join(" / ")).join(", ")}</div>` : ""}<details><summary>report with proofs</summary><pre>${esc(e.report)}</pre></details></div>`).join("");
+  $("#tabEx").innerHTML = O.examples.map((e) => `<div style="margin-bottom:14px"><b style="font:700 15px var(--f-display)">${esc(e.note)}</b><div class="row" style="margin:6px 0">${e.codes.map((c) => `<span class="codechip">${esc(c)}</span>`).join("")}</div>${e.conflicts.length ? `<div style="color:var(--bad); font:14px var(--f-display)">⚠ Excludes1: ${e.conflicts.map((p) => p.join(" / ")).join(", ")}</div>` : ""}${(e.hints || []).map((h) => `<div style="font:14px var(--f-display); color:var(--muted)">review · ${esc(h)}</div>`).join("")}<details><summary>report with proofs</summary><pre>${esc(e.report)}</pre></details></div>`).join("");
 }
 
 /* ───────────── 22 index ───────────── */
@@ -1402,9 +1403,9 @@ function drawIndex() {
     $("#ixOut").innerHTML = (exact ? `<div><b>${esc(q)}</b> → ${esc(fmt(exact))}</div>` : `<div>${q ? "no exact entry in the sample" : ""}</div>`) + near.map((k) => `<div>${esc(k)} → ${esc(fmt(X.sample[k]))}</div>`).join("");
   };
   $("#ixIn").oninput = look; look();
-  const f = (x) => x.toFixed(2), names = { "gold_codes_index.jsonl": "dev (40 notes)", "gold_codes_index_heldout.jsonl": "held-out (25 notes)" };
+  const f = (x) => x.toFixed(2), names = { "gold_codes_index.jsonl": "dev (40 notes)", "gold_codes_index_heldout.jsonl": "held-out 1 (25 notes)", "gold_codes_index_heldout2.jsonl": "held-out 2 (25 notes; first score F1 0.64)" };
   $("#ixScores").innerHTML = `<table class="t"><tr><th>set</th><th>lexicon</th><th>precision</th><th>recall</th><th>F1</th><th>MCC</th></tr>${Object.entries(X.scores).map(([g, r]) => ["curated", "index"].map((k) => `<tr><td>${names[g]}</td><td>${k === "index" ? "curated + Index" : "curated only"}</td><td>${f(r[k].precision)}</td><td>${f(r[k].recall)}</td><td>${f(r[k].f1)}</td><td>${f(r[k].mcc)}</td></tr>`).join("")).join("")}</table><p class="mono" style="font-size:13px">${X.n_entries.toLocaleString()} Index phrases · ${X.n_combinations} "with" combinations</p>`;
-  $("#ixErr").innerHTML = X.scores["gold_codes_index_heldout.jsonl"].errors.map((e) => `${esc(e.note)} — missed ${esc(e.missed.join(", ") || "–")}, extra ${esc(e.extra.join(", ") || "–")}`).join("<br>");
+  $("#ixErr").innerHTML = (X.scores["gold_codes_index_heldout2.jsonl"] || X.scores["gold_codes_index_heldout.jsonl"]).errors.map((e) => `${esc(e.note)} — missed ${esc(e.missed.join(", ") || "–")}, extra ${esc(e.extra.join(", ") || "–")}`).join("<br>");
 }
 
 function init() {

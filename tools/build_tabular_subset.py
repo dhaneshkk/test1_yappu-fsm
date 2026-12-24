@@ -17,13 +17,18 @@ from yappu_fsm.ontology.tabular import DEFAULT_YEAR, Tabular, default_path  # no
 CODE = re.compile(r"\b[A-Z][0-9][0-9A-Z](?:\.[0-9A-Z]{1,4})?\b")
 
 
+# codes the tests use beyond the data files (manifestation, Code also, Excludes2, acute/chronic)
+EXTRA = ["F02.80", "G30.9", "D63.0", "C18.9", "I16.0", "J01.90", "J32.9", "J20.9", "J42", "I50.21", "I50.22",
+         "I50.23", "F10.10", "F10.20"]
+
+
 def universe():
     data = ROOT / "yappu_fsm" / "data"
     lex = json.loads((data / "icd10cm_example_lexicon.json").read_text(encoding="utf-8"))
     codes = {c for k, v in lex.items() if not k.startswith("_") for x in v.values() for c in ([x] if isinstance(x, str) else x)}
     for f in list(data.glob("*.ace")) + list(data.glob("gold_guidelines*.jsonl")) + list(data.glob("gold_*.jsonl")):
         codes |= set(CODE.findall(f.read_text(encoding="utf-8")))
-    return codes
+    return codes | set(EXTRA)
 
 
 def main():

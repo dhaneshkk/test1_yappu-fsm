@@ -220,7 +220,9 @@ def test_official_rows_implemented_by_the_ontology(tab):
     """Guideline rows marked implemented_by are carried out by the Tabular facts, not by a rule."""
     rows = [json.loads(l) for l in open(data_path("gold_guidelines_official.jsonl"), encoding="utf-8")]
     marked = {r["implemented_by"] for r in rows if r.get("implemented_by")}
-    assert marked == {"tabular:billable", "tabular:excludes1", "tabular:code_first", "tabular:use_additional"}
+    assert marked == {"tabular:billable", "tabular:excludes1", "tabular:code_first", "tabular:use_additional",
+                      "tabular:excludes2", "tabular:manifestation", "tabular:code_also", "linker:acute_chronic",
+                      "lexicon:bilateral"}
     assert all(r["ace"] is None for r in rows if r.get("implemented_by"))
     coder = RuleCoder(ClinicalLinker(LEX), "If the code A41.9 is assigned then the code R65.20 is not assigned.", ontology=tab)
     checks = {
@@ -230,3 +232,57 @@ def test_official_rows_implemented_by_the_ontology(tab):
         "tabular:use_additional": coder.code("Long term insulin use. T2DM.").codes == ["E11.9", "Z79.4"],
     }
     assert all(checks.values()), checks
+
+
+
+# ------------------------------------------------------------------ remaining Tabular notes as facts and hints
+
+def _lx(extra):
+    lex = dict(LEX)
+    lex.update(extra)
+    return lex
+
+
+def test_manifestation_never_first(tab):
+    assert tab.is_manifestation("F02.80") and not tab.is_manifestation("G30.9")
+    lex = _lx({"dementia": {"PRESENT_UNSPECIFIED": "F02.80"}, "alzheimer's disease": {"PRESENT_UNSPECIFIED": "G30.9"}})
+    c = RuleCoder(ClinicalLinker(lex), "If the code G30.9 is assigned then the code F02.80 is assigned.", ontology=tab)
+    r = c.code("Dementia. Alzheimer's disease.")
+    assert r.codes == ["G30.9", "F02.80"]                     # Code first at F02 and TAB_MANIF
+    m = c.program.run(c.facts_for(c.linker.process("Dementia. Alzheimer's disease."), "outpatient",
+                                  "Dementia. Alzheimer's disease."))
+    nf = {f[2] for f in m.query("not_first")}
+    assert "F02.80" in nf and "G30.9" not in nf
+
+
+def test_code_also_hint(tab):
+    lex = _lx({"hypertensive urgency": {"PRESENT_UNSPECIFIED": "I16.0"}})
+    c = RuleCoder(ClinicalLinker(lex), data_path("icd10cm_rules.ace"), ontology=tab)
+    r = c.code("Hypertensive urgency.")
+    assert any("Code also at I16" in h for h in r.hints) and "REVIEW I16.0: Code also" in r.report()
+    assert not any("Code also at I16" in h for h in c.code("Hypertensive urgency. HTN.").hints)
+
+
+def test_excludes2_on_a_rule_conflict(tab):
+    lex = _lx({"acute sinusitis": {"PRESENT_UNSPECIFIED": "J01.90"}, "chronic sinusitis": {"PRESENT_UNSPECIFIED": "J32.9"}})
+    c = RuleCoder(ClinicalLinker(lex), "If the code J01.90 is assigned and the code J32.9 is assigned then the codes "
+                                       "J01.90 and J32.9 conflict.", ontology=tab)
+    r = c.code("Acute sinusitis. Chronic sinusitis.")
+    assert r.conflicts and any("Tabular also allows both" in h and "Excludes2" in h for h in r.hints)
+
+
+def test_acute_on_chronic_split_and_combination():
+    lex = _lx({"acute bronchitis": {"PRESENT_UNSPECIFIED": "J20.9"}, "chronic bronchitis": {"PRESENT_UNSPECIFIED": "J42"},
+               "acute systolic heart failure": {"PRESENT_UNSPECIFIED": "I50.21"},
+               "chronic systolic heart failure": {"PRESENT_UNSPECIFIED": "I50.22"},
+               "acute on chronic systolic heart failure": {"PRESENT_UNSPECIFIED": "I50.23"}})
+    L = ClinicalLinker(lex)
+    assert [f.codes for f in L.process("Acute on chronic bronchitis.")] == [["J20.9"], ["J42"]]   # acute first
+    assert [f.codes for f in L.process("Acute and chronic bronchitis.")] == [["J20.9"], ["J42"]]
+    assert [f.codes for f in L.process("Acute on chronic systolic heart failure.")] == [["I50.23"]]  # combination
+
+
+def test_index_bilateral_fallback(tab):
+    from yappu_fsm.ontology.index import resolve_code
+    m, why = resolve_code(tab, "M25.56-")
+    assert why == "laterality" and m["PRESENT_BILATERAL"] in ("M25.563", ["M25.561", "M25.562"])

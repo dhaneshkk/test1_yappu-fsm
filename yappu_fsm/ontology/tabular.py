@@ -277,6 +277,39 @@ class Tabular:
                 out += [(b, a, f"Code first at {owner}: {text}") for b in r if b != a and self._hit(b, rs)]
         return out
 
+    MANIFESTATION = re.compile(r"\bin (?:other )?diseases? classified elsewhere\b", re.I)
+
+    def is_manifestation(self, code: str) -> bool:
+        """Manifestation codes ("... in diseases classified elsewhere") are never first-listed
+        (Guideline I.A.13); the title of the code or of an ancestor says so."""
+        return code in self and any(self.MANIFESTATION.search(self.nodes[c].desc)
+                                    for c in [self.base(code)] + self.ancestors(code) if c in self.nodes)
+
+    def excludes2_pairs(self, universe: Iterable[str], right: Optional[Iterable[str]] = None) -> List[Tuple[str, str, str]]:
+        """``(a, b, note)``: a has an Excludes2 note covering b, so both may be reported together."""
+        u = sorted(set(universe))
+        r = u if right is None else sorted(set(right))
+        out = []
+        for a in u:
+            for owner, text, rs in self._noted(a, "excludes2"):
+                for b in r:
+                    if b != a and self._hit(b, rs) and not self.in_family(b, owner):
+                        out.append((a, b, f"Excludes2 at {owner}: {text}"))
+        return out
+
+    def code_also_hints(self, finals: Sequence[str]) -> List[str]:
+        """'Code also' notes of the final codes that no final code satisfies yet: the Tabular asks
+        for another code when the condition is documented, so a person checks the record."""
+        out = []
+        for c in finals:
+            for owner, text, rs in self._noted(c, "codeAlso"):
+                if rs and any(self._hit(f, rs) for f in finals if f != c):
+                    continue
+                h = f"{c}: Code also at {owner}: {text}"
+                if h not in out:
+                    out.append(h)
+        return out
+
     def facts(self, universe: Iterable[str], patient: str = "patient", base: Iterable[str] = ()) -> List[tuple]:
         """Facts among ``universe``. If ``base`` is given, only pairs that involve at least one code
         outside ``base`` (the pairs within ``base`` are assumed to be computed already)."""
@@ -289,6 +322,7 @@ class Tabular:
             pairs_s = self.sequence_pairs(new, u) + self.sequence_pairs(u - new, new)
         f = [("excl1", patient, a, c, n) for a, c, n in dict.fromkeys(pairs_e)]
         f += [("seq", patient, a, c, n) for a, c, n in dict.fromkeys(pairs_s)]
+        f += [("manif", patient, c) for c in sorted(u - b if b else u) if self.is_manifestation(c)]
         return f
 
     def show(self, code: str) -> str:
@@ -318,6 +352,8 @@ def tabular_rules():
         Rule(Literal("precedes", (P, A, B)), [Literal("code", (P, A)), Literal("code", (P, B)),
                                               Literal("seq", (P, A, B, N))],
              "TAB_SEQ", "Tabular List: 'use additional code' / 'code first' sequencing"),
+        Rule(Literal("not_first", (P, A)), [Literal("final", (P, A)), Literal("manif", (P, A))],
+             "TAB_MANIF", "Tabular List: a manifestation code ('in diseases classified elsewhere') is never first-listed"),
     ]
 
 
