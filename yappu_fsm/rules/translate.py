@@ -513,15 +513,18 @@ Conditions:
   the encounter is an inpatient-encounter | the encounter is an outpatient-encounter
   the CONCEPT is on the left side | on the right side | on both sides
   the code CODE is assigned              the code CODE is not assigned
-  a code C is assigned                   the code C is a diagnosis|symptom|factor|external code
+  a code C is assigned                   the code C is a diagnosis code        (or a symptom, factor or external code)
   the code C is in FAMILY                (FAMILY is a category or subcategory such as E11.3)
-  the code C needs a 7th character       the encounter is an initial-encounter|subsequent-encounter|sequela-encounter
-  the CONCEPT is due to the CONCEPT      the CONCEPT is [not] documented as unrelated to the CONCEPT
+  the code C needs a 7th character
+  the encounter is an initial-encounter  (or a subsequent-encounter, or a sequela-encounter)
+  the CONCEPT is due to the CONCEPT
+  the CONCEPT is documented as unrelated to the CONCEPT
+  the CONCEPT is not documented as unrelated to the CONCEPT
 Consequences:
   the code CODE is assigned              the code CODE is not assigned
   the candidate code of X is assigned    the code CODE precedes the code CODE
-  the codes CODE and CODE conflict       the code CODE is [not] first-listed
-  the 7th character A|D|S is added to the code C
+  the codes CODE and CODE conflict       the code CODE is first-listed
+  the code CODE is not first-listed      the 7th character A is added to the code C  (A, D or S)
 Rules: present tense; an article before every concept; concepts are written with hyphens and must
 come from the CONCEPTS list; codes are written exactly (E11.22); variables are single capital letters.
 """
@@ -577,6 +580,27 @@ class LLMTranslator:
         self.backend, self.linker, self.lexicon = backend, linker, lexicon
         self.concepts, self.codes, self.max_attempts, self.name = list(lexicon), list(codes), max_attempts, name
         self.samples, self.sample_temperature, self.min_agreement = samples, sample_temperature, min_agreement
+        self.grammar = AceGrammar(self.concepts, self.codes)
+
+    def repair_message(self, ace: str, err: str, extra_codes: Sequence[str] = ()) -> str:
+        """The parser's error plus the words the grammar allows at that point (the predictive
+        editor's suggestions). It does not offer DECLINE: a model that has already chosen to write
+        a rule is asked to fix it, not invited to give up."""
+        msg = f"That sentence is not in the language: {err}."
+        try:
+            parse_rule(ace, "x", concepts=self.concepts)
+        except AceError as e:
+            g = self.grammar if not extra_codes else AceGrammar(self.concepts, sorted(set(self.codes) | set(extra_codes)))
+            prefix = g.words_of(ace)[:e.pos]
+            nxt = g.next_words(prefix) if prefix else ["If"]
+            if extra_codes:                               # the guideline's own codes first
+                nxt = [c for c in nxt if c in extra_codes] + [c for c in nxt if c not in extra_codes]
+            if nxt:
+                shown = ", ".join(nxt[:30]) + (", ..." if len(nxt) > 30 else "")
+                msg += f' After "{AceGrammar.join(prefix)}" the language allows: {shown}.'
+        except ValueError:
+            pass
+        return msg + " Rewrite the whole sentence so it is in the language."
 
     def _once(self, sentence: str, hints: dict, temperature: Optional[float]) -> Candidate:
         msgs = build_messages(sentence, self.concepts, self.codes, hints)
@@ -595,8 +619,7 @@ class LLMTranslator:
             cand.ace = ace
             cand.errors.append(err)
             msgs = msgs + [{"role": "assistant", "content": reply},
-                           {"role": "user", "content": f"That sentence is not in the language: {err}. "
-                                                       "Rewrite it, or answer DECLINE with a reason."}]
+                           {"role": "user", "content": self.repair_message(ace, err, hints.get("codes", ()))}]
         cand.status = "invalid"
         return cand
 

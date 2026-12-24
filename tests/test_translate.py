@@ -339,3 +339,14 @@ def test_cli_and_server(capsys, tmp_path):
                    ClinicalLinker(LEX))
     rules = json.loads(res["choices"][0]["message"]["content"])["rules"]
     assert [r["status"] for r in rules] == ["ok", "declined"]
+
+
+def test_repair_message_lists_allowed_words_and_guideline_codes():
+    tr = LLMTranslator(None, ClinicalLinker(LEX), LEX, CODES)
+    bad = "If the patient has hypertension then the code I10 is assigned."
+    msg = tr.repair_message(bad, validate(bad, LEX)[1])
+    assert 'After "If the patient has" the language allows: a, an, the.' in msg
+    assert "DECLINE" not in msg and msg.endswith("Rewrite the whole sentence so it is in the language.")
+    bad2 = "If the code U07.1 is assigned then the code POST is not assigned."
+    msg2 = tr.repair_message(bad2, validate(bad2, LEX)[1], ["U09.9"])
+    assert "allows: U09.9," in msg2                      # the guideline's own code comes first
