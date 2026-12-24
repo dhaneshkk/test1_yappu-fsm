@@ -30,6 +30,8 @@ RULE_NOTES = [
     "Severe sepsis. Sepsis.",
     "Rt femoral neck fracture, initial encounter. Cough.",
     "Femoral neck fracture, routine healing.",
+    "T1DM and T2DM both listed. Mild NPDR OD.",
+    "Septic shock. Sepsis. Long term insulin use. T2DM.",
 ]
 
 
@@ -108,9 +110,15 @@ def confusion():
 
 
 def rules_data():
+    """The rule workbench runs the Datalog coder *with* the Tabular List (bundled subset), so
+    the browser engine sees TAB_EXCL1 / TAB_SEQ / TAB_MANIF and the Tabular facts, and computes
+    the same Code also / Excludes2 review hints."""
+    from yappu_fsm.ontology import load_default
+    from yappu_fsm.ontology.tabular import refs as tab_refs
     from yappu_fsm.rules import RuleCoder
     from yappu_fsm.rules.datalog import Var
-    coder = RuleCoder(ClinicalLinker(LEX), data_path("icd10cm_rules.ace"))
+    tab = load_default(allow_subset=True)
+    coder = RuleCoder(ClinicalLinker(LEX), data_path("icd10cm_rules.ace"), ontology=tab)
     strata = coder.program.strata()
     level = {id(r): i for i, st in enumerate(strata) for r in st}
     enc = lambda a: {"v": a.name} if isinstance(a, Var) else a
@@ -128,16 +136,33 @@ def rules_data():
                                           "conflicts": [[a, b] for a, b, _ in res.conflicts]}
             if res.incomplete:
                 entry["expected"][setting]["incomplete"] = res.incomplete
+            if res.hints:
+                entry["expected"][setting]["hints"] = res.hints
             entry["findings"] = [{"entity": f.entity, "assertion": f.assertion, "codes": f.codes} for f in res.findings]
         notes.append(entry)
     # expected results with each rule disabled (for the JS port test)
     ablation = {}
     from yappu_fsm.rules import RuleCoder as RC
     for r in coder.rules:
-        sub = RC(ClinicalLinker(LEX), [x for x in coder.rules if x.rid != r.rid])
+        sub = RC(ClinicalLinker(LEX), [x for x in coder.rules if x.rid != r.rid], ontology=tab)
         ablation[r.rid] = {n: sub.code(n, "inpatient").codes for n in RULE_NOTES}
+    # the Tabular notes the browser needs for review hints, for every code that can come up
+    codes = set(coder.rule_codes)
+    for n in notes:
+        for setting in ("outpatient", "inpatient"):
+            codes |= {f[2] for f in n["facts"][setting] if f[0] == "code"}
+            codes |= {f[3] for f in n["facts"][setting] if f[0] == "candidate"}
+            codes |= set(n["expected"][setting]["codes"])
+    for v in ablation.values():
+        for cs in v.values():
+            codes |= set(cs)
+    code_also = {c: [[o, t, [list(r) for r in tab_refs(t)]] for o, t in tab.notes(c, "codeAlso")]
+                 for c in sorted(codes) if c in tab and tab.notes(c, "codeAlso")}
+    excl2 = {}
+    for a, b, note in tab.excludes2_pairs(sorted(c for c in codes if c in tab)):
+        excl2.setdefault(f"{a}|{b}", []).append(note)
     return {"rules": rules, "clauses": clauses, "notes": notes, "ablation": ablation,
-            "datalog": coder.program.to_text()}
+            "datalog": coder.program.to_text(), "tabular": {"year": tab.year, "codeAlso": code_also, "excl2": excl2}}
 
 
 def grammar_spec():
@@ -206,7 +231,8 @@ def index_data(sample=2500, seed=5):
     L = index_linker(LEX, idx.entries)
     curated = ClinicalLinker(LEX)
     scores = {}
-    for g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl", "gold_codes_index_heldout2.jsonl"):
+    for g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl", "gold_codes_index_heldout2.jsonl",
+              "gold_codes_index_heldout3.jsonl"):
         scores[g] = {}
         for name, lk in (("curated", curated), ("index", L)):
             r = evaluate_codes(lambda n: ClinicalLinker.allowed_codes(lk.process(n)), data_path(g))
@@ -216,7 +242,8 @@ def index_data(sample=2500, seed=5):
     rng = random.Random(seed)
     keys = sorted(k for k in idx.entries if " " in k and len(k) < 48)
     pick = set(rng.sample(keys, min(sample, len(keys))))
-    for g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl", "gold_codes_index_heldout2.jsonl"):
+    for g in ("gold_codes_index.jsonl", "gold_codes_index_heldout.jsonl", "gold_codes_index_heldout2.jsonl",
+              "gold_codes_index_heldout3.jsonl"):
         for line in pathlib.Path(data_path(g)).read_text(encoding="utf-8").splitlines():
             for f in L.process(json.loads(line)["note"]):
                 pick.add(f.entity)

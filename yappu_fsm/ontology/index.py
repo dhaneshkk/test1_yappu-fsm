@@ -43,6 +43,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from ..textnorm import _sing, sing_key  # noqa: F401
 from .tabular import Tabular
 
 CONNECTIVES = {"with", "without", "due to", "in", "following", "and", "of", "complicating", "during",
@@ -139,7 +140,11 @@ def _forms(title: str, nemod: str) -> List[str]:
 
 # Index main terms that are not conditions a note should be coded from automatically: identity
 # words, and words whose Index sense is given only by a "(meaning ...)" modifier.
-NOT_AUTOCODED = {"transgender"}
+NOT_AUTOCODED = {"transgender",
+                 # reasons for a visit: Z codes a coder chooses, not words to code from ("initial encounter")
+                 "encounter", "admission", "examination", "observation", "follow-up", "visit", "care",
+                 "aftercare", "screening", "test", "testing", "counseling", "problem", "complaint",
+                 "consultation", "evaluation", "checkup", "check-up", "referral", "procedure"}
 
 
 HEAD_NOUNS = {"syndrome", "disease", "disorder", "paralysis", "deficiency", "anomaly", "cyst", "tumor",
@@ -187,6 +192,16 @@ def _main_forms(n: IndexNode) -> List[str]:
         nouns = [w for t in tail for w in re.split(r"\s+or\s+", t)]
         forms = [f"{forms[0]} {w}" for w in nouns] + forms
     return forms
+
+
+# Anatomical nouns in Index modifiers and the adjectives notes use for them ("Steatosis, liver" ->
+# "hepatic steatosis"; "Hyperplasia, prostate" -> "prostatic hyperplasia").
+NOUN_ADJ = {"liver": "hepatic", "kidney": "renal", "lung": "pulmonary", "heart": "cardiac", "prostate": "prostatic",
+            "stomach": "gastric", "colon": "colonic", "brain": "cerebral", "skin": "cutaneous", "bladder": "vesical",
+            "thyroid": "thyroid", "spleen": "splenic", "pancreas": "pancreatic", "uterus": "uterine",
+            "vagina": "vaginal", "breast": "mammary", "eye": "ocular", "ear": "aural", "nose": "nasal",
+            "bone": "osseous", "muscle": "muscular", "nerve": "neural", "vein": "venous", "artery": "arterial"}
+ADJ_NOUN = {a: n for n, a in NOUN_ADJ.items() if a != n}
 
 
 def _key(path: str) -> str:
@@ -257,6 +272,7 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 3, 
 
     rank: Dict[str, int] = {}
     deferred: List[Tuple[str, str, int]] = []
+    in_phrases: List[Tuple[str, str]] = []
 
     def add(phrase: str, code: str, depth: int, manif: Optional[str] = None):
         """Shallower paths win: a main term's own code beats a phrase built from modifiers. A
@@ -280,6 +296,28 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 3, 
         if m is not None:
             entries[phrase], rank[phrase] = m, depth
 
+    _add_one = add
+
+    def add(phrase: str, code: str, depth: int, manif: Optional[str] = None):   # noqa: F811
+        _add_one(phrase, code, depth, manif)
+        spaced = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", phrase)        # "sickle-cell anemia" -> "sickle cell anemia"
+        if spaced != phrase:
+            _add_one(spaced, code, depth, manif)
+
+    def variants(main: str, mods: List[str]) -> List[str]:
+        """Other word orders a note may use, beyond 'reversed modifiers + term'. Exact-only
+        entries, added one level deeper, so an Index phrase written that way always wins."""
+        out = []
+        if mods and " " not in mods[0]:
+            # head-first: "Hepatitis, C, chronic" -> "chronic hepatitis c"; "Otitis, externa" -> "otitis externa";
+            # "Varicose, vein" -> "varicose vein"
+            out.append(" ".join(list(reversed(mods[1:])) + [main, mods[0]]))
+        if len(mods) == 1 and mods[0] in NOUN_ADJ and NOUN_ADJ[mods[0]] != mods[0]:
+            out.append(f"{NOUN_ADJ[mods[0]]} {main}")             # "Steatosis, liver" -> "hepatic steatosis"
+        if mods and mods[0].endswith(" region"):
+            out.append(" ".join(list(reversed(mods[1:])) + [mods[0][:-7], main]))   # "lumbar region" -> "lumbar"
+        return out
+
     def walk(n: IndexNode, mains: List[str], mods: List[str], key: str, with_mode: Optional[List[str]],
              single_ok: bool = True):
         paths[_key(key)] = n
@@ -287,6 +325,8 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 3, 
             # "Anemia, sickle-cell -> see Disease, sickle-cell": resolved once every path is known
             for main in mains[:2]:
                 deferred.append((" ".join(list(reversed(mods)) + [main]).strip(), n.see, len(mods)))
+                for v in variants(main, mods):
+                    deferred.append((v, n.see, len(mods) + 1))
         if n.code and with_mode is None and len(mods) <= max_modifiers:
             for main in mains:
                 phrase = " ".join(list(reversed(mods)) + [main]).strip()
@@ -304,6 +344,8 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 3, 
                 if len(mods) == 1 and " " not in mods[0]:
                     add(f"{main} of {mods[0]}", n.code, 2, n.manif)   # "Diverticulosis, colon" -> "... of colon"
                     add(f"{main} of the {mods[0]}", n.code, 2, n.manif)
+                for v in variants(main, mods):
+                    add(v, n.code, len(mods) + 1, n.manif)
         if n.code and with_mode is not None and with_mode:
             for main in mains[:1]:
                 combos.append((main, " ".join(with_mode), n.code))
@@ -319,11 +361,19 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 3, 
                 continue
             wm = re.match(r"^with\s+(.+)$", _clean(ch.title))
             if wm and with_mode is None and not mods:     # "Nausea, with vomiting" -> combination
+                if ch.code:                               # ... and the phrase as written: "nausea with vomiting"
+                    for main in mains[:2]:
+                        add(f"{main} with {wm.group(1)}", ch.code, 1, ch.manif)
                 walk(ch, mains, mods, k2, [wm.group(1)])
                 continue
             if _is_connective(ch.title):
                 conn = _clean(ch.title)
                 if conn == "with" and with_mode is None and not mods:
+                    for g in ch.children:                 # "Influenza, with, encephalopathy" as written
+                        if g.code and not _is_connective(g.title):
+                            for f in _forms(g.title, g.nemod)[:1]:
+                                for main in mains[:2]:
+                                    add(f"{main} with {f}", g.code, 1, g.manif)
                     walk(ch, mains, mods, k2, [])
                 elif conn in ("in", "due to") and with_mode is None and len(mods) <= 1:
                     # "Dementia, in, Alzheimer's disease G30.9 [F02.80]" -> "dementia in alzheimer's disease"
@@ -336,6 +386,7 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 3, 
                                 head = " ".join(list(reversed(mods)) + [main])
                                 if g.code:
                                     add(f"{head} {conn} {f}", g.code, len(mods) + 1, g.manif)
+                                    in_phrases.append((f"{head} {conn} {f}", f))
                                 elif g.see:                  # resolved once every path is known
                                     deferred.append((f"{head} {conn} {f}", g.see, len(mods) + 1))
                 else:
@@ -363,7 +414,8 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 3, 
         # "see" targets name the main term by its first form: "Disease, diseased" is "Disease"
         key0 = ", ".join([_alternatives(head)[0]] + lead)
         paths[_key(m.title)] = m
-        walk(m, mains, lead_mods, key0, None, single_ok=len(_alternatives(head)[0].split()) == 1)
+        # "Tinnitus NOS" is a one-word headword: NOS/NEC are not words of the term
+        walk(m, mains, lead_mods, key0, None, single_ok=len(_clean(_alternatives(head)[0]).split()) == 1)
 
     for phrase, see, depth in deferred:          # "Dementia, in, Alzheimer's disease -> see Disease, Alzheimer's"
         target = paths.get(_key(see))
@@ -387,7 +439,81 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 3, 
             else:
                 stats["see_unresolved"] += 1
 
-    # history (personal / family) -> HISTORICAL_ / FAMILY_HISTORY_ keys on matching entries
+    # "Anemia in chronic kidney disease D63.1": D63.1 says "Code first underlying chronic kidney
+    # disease (N18.-)", and "chronic kidney disease" is itself an entry -> code both, etiology first
+    from .tabular import refs as _refs
+    for phrase, under in in_phrases:
+        m, u = entries.get(phrase), entries.get(under)
+        mc = m.get("PRESENT_UNSPECIFIED") if m else None
+        uc = u.get("PRESENT_UNSPECIFIED") if u else None
+        if not (isinstance(mc, str) and isinstance(uc, str)) or mc == uc or mc not in tab:
+            continue
+        for _, text in tab.notes(mc, "codeFirst"):
+            if any(uc[:len(lo)] >= lo and uc[:len(hi)] <= hi for lo, hi in _refs(text)):
+                entries[phrase] = {"PRESENT_UNSPECIFIED": [uc, mc]}
+                stats["code_first_etiology"] += 1
+                break
+
+    # a billable Tabular code whose title is a plain term the Index does not list as written
+    # ("Hypercalcemia, hypocalciuric, familial" is the only Index line; E83.52 is "Hypercalcemia")
+    skip = re.compile(r"^(?:other|unspecified|personal|family|encounter|history|status|presence|absence|"
+                      r"long term|underdosing|poisoning|adverse|contact|exposure)\b")
+    for c, node in tab.nodes.items():
+        d = tab.desc(c).strip().lower()
+        if tab.billable(c) and not node.seventh and re.fullmatch(r"[a-z][a-z' -]+", d) and not skip.match(d):
+            if d not in entries and len(d) >= min_len and _clean(d.split()[-1]) not in NOT_AUTOCODED:
+                entries[d], rank[d] = {"PRESENT_UNSPECIFIED": c}, 99
+                stats["tabular_title"] += 1
+
+    # one-word "see" main terms as word synonyms ("Stone(s) -> see Calculus")
+    word_syn: Dict[str, set] = {}
+    for m in nodes:
+        a, b = _clean(m.title), _key(m.see or "")
+        if m.see and not m.code and a and b and " " not in a and " " not in b and "," not in b:
+            word_syn.setdefault(_sing(a), set()).add(_sing(b))
+            word_syn.setdefault(_sing(b), set()).add(_sing(a))
+    by_sing: Dict[str, List[str]] = {}
+    for k in entries:
+        by_sing.setdefault(sing_key(k), []).append(k)
+
+    def hist_phrases(path: List[str]) -> List[str]:
+        main, mods = path[0], path[1:]
+        out = [" ".join(list(reversed(mods)) + [main])] + variants(main, mods)
+        if len(mods) == 1:
+            out.append(f"{main} of {mods[0]}")
+            if mods[0] in ADJ_NOUN:                                  # "calculi, renal" -> "kidney calculi"
+                out.append(f"{ADJ_NOUN[mods[0]]} {main}")
+        # Index: "Cancer (see also Neoplasm, by site, malignant)"
+        out += [re.sub(r"\bmalignant neoplasm(?: of)?\b", "cancer", p) for p in out if "malignant neoplasm" in p]
+        more = []
+        for p in out:                                                # one word-synonym swap
+            ws = [_sing(w) for w in p.split()]
+            for i, w in enumerate(ws):
+                for alt in word_syn.get(w, ()):
+                    more.append(" ".join(ws[:i] + [alt] + ws[i + 1:]))
+        return out + more
+
+    def hist_walk(x: IndexNode, path: List[str], key: str):
+        if _is_connective(x.title):
+            return
+        head, lead, _ = _split_main(x.title)
+        forms = _forms(head, x.nemod)[:1]
+        if not forms:
+            return
+        here = path + [forms[0]] + [_clean(m) for m in lead]
+        if x.code:
+            mm, _ = resolve_code(tab, x.code)
+            if mm and "PRESENT_UNSPECIFIED" in mm:
+                for p in hist_phrases(here):                 # every entry the history line names
+                    for k in by_sing.get(sing_key(p), ()):
+                        if key not in entries[k]:
+                            entries[k][key] = mm["PRESENT_UNSPECIFIED"]
+                            stats["history_" + key.split("_")[0].lower()] += 1
+        for ch in x.children:
+            hist_walk(ch, here, key)
+
+    # history (personal / family) -> HISTORICAL_ / FAMILY_HISTORY_ keys on matching entries, at any
+    # depth ("History, personal, embolism, pulmonary Z86.711" -> "pulmonary embolism")
     hist = next((m for m in nodes if m.title.lower().startswith("history")), None)
     if hist is not None:
         for grp in hist.children:
@@ -397,12 +523,7 @@ def build_lexicon(nodes: List[IndexNode], tab: Tabular, max_modifiers: int = 3, 
             if key is None:
                 continue
             for x in grp.children:
-                for f in _forms(x.title, x.nemod)[:1]:
-                    if f in entries and x.code and key not in entries[f]:
-                        mm, _ = resolve_code(tab, x.code)
-                        if mm and "PRESENT_UNSPECIFIED" in mm:
-                            entries[f][key] = mm["PRESENT_UNSPECIFIED"]
-                            stats["history_" + key.split("_")[0].lower()] += 1
+                hist_walk(x, [], key)
     return IndexLexicon(entries, combos, synonyms, stats)
 
 

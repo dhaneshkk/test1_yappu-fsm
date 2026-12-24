@@ -32,6 +32,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Iterable, Dict, List, Optional, Sequence, Tuple, Union
 
+from ..textnorm import _sing
 from .phonetic import clinical_phonetic_key, phonetic_word, similarity
 
 CodeValue = Union[str, List[str]]
@@ -188,13 +189,16 @@ class ClinicalLinker:
         self.exact_only = {e.lower() for e in exact_only}
         self.index = [{"canonical": k, "words": k.split(), "code_map": v, "exact": k in self.exact_only}
                       for k, v in self.lexicon.items()]
+        for e in self.index:
+            if e["exact"]:
+                e["sing"] = [_sing(w) for w in e["words"]]
         self.max_ngram = max((len(e["words"]) for e in self.index), default=1)
         self.use_index = index
         self._first_word_index = defaultdict(set)
         self._cand_cache: Dict[str, Tuple[int, ...]] = {}
         if index:
             for i, e in enumerate(self.index):
-                keys = ["x:" + e["words"][0]] if e["exact"] else self._index_keys(e["words"][0])
+                keys = ["x:" + e["words"][0], "s:" + e["sing"][0]] if e["exact"] else self._index_keys(e["words"][0])
                 for key in keys:
                     self._first_word_index[key].add(i)
 
@@ -204,6 +208,7 @@ class ClinicalLinker:
         SymSpell-style one-deletion variants (symmetric, so they cover a single
         substitution, insertion, deletion or adjacent transposition)."""
         yield "x:" + w
+        yield "s:" + _sing(w)
         if len(w) >= self.min_fuzzy_len:
             yield "p:" + phonetic_word(w)
             yield "d:" + w
@@ -286,9 +291,13 @@ class ClinicalLinker:
                     e = self.index[ci]
                     if len(e["words"]) != n:
                         continue
+                    plural = False
                     if e["exact"]:
                         if span != e["words"]:
-                            continue
+                            # Index entries are written in the singular: "kidney stones", "varicose veins"
+                            if [_sing(w) for w in span] != e["sing"]:
+                                continue
+                            plural = True
                         kinds = ["EXACT"] * n
                     else:
                         kinds = [self._word_match(a, b) for a, b in zip(span, e["words"])]
@@ -296,7 +305,7 @@ class ClinicalLinker:
                         continue
                     phrase, canon = " ".join(span), e["canonical"]
                     if all(k == "EXACT" for k in kinds):
-                        mt, score = "EXACT", 1.0
+                        mt, score = "EXACT", (0.99 if plural else 1.0)
                     else:
                         mt = "PHONETIC_FUZZY" if "EDIT" not in kinds else "EDIT_FUZZY"
                         score = similarity(phrase, canon)

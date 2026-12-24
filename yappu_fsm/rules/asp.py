@@ -152,8 +152,11 @@ class AspRuleCoder(RuleCoder):
     """:class:`RuleCoder` with clingo as the engine. ``code`` gives the same result as the
     Datalog backend (tested on every demo note); ``alternatives`` is ASP-only."""
 
-    def __init__(self, linker, rules):
-        super().__init__(linker, rules)
+    def __init__(self, linker, rules, ontology=None):
+        """``ontology``: a Tabular List, as for :class:`RuleCoder`. Its facts (Excludes1,
+        sequencing, manifestation, carrying the note text) and the TAB_* rules go to clingo too,
+        so Tabular Excludes1 conflicts also become alternatives."""
+        super().__init__(linker, rules, ontology=ontology)
         self.asp = AspProgram(self.program)
         self.datalog_program = self.program
         self.program = self.asp                   # RuleCoder.code() only calls program.run(facts)

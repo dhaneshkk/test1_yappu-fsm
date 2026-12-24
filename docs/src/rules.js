@@ -113,7 +113,27 @@ const RJ = (() => {
     return raw.slice(0, 3) + "." + raw.slice(3);
   }
 
-  function code(clauses, facts, findings, disabled = new Set()) {
+  // Tabular review hints, as RuleCoder does: 'Code also' notes no final code satisfies yet, and
+  // Excludes2 notes on a reported conflict. tab = {codeAlso: {code: [[owner, text, refs]]}, excl2: {"a|b": [note]}}
+  const inRange = (c, lo, hi) => c.slice(0, lo.length) >= lo && c.slice(0, hi.length) <= hi;
+  function hints(codes, conflicts, tab) {
+    if (!tab) return [];
+    const out = [];
+    const push = (h) => { if (!out.includes(h)) out.push(h); };
+    for (const c of codes) {
+      for (const [owner, text, rs] of tab.codeAlso[c] || []) {
+        if (rs.length && codes.some((f) => f !== c && rs.some(([lo, hi]) => inRange(f, lo, hi)))) continue;
+        push(`${c}: Code also at ${owner}: ${text}`);
+      }
+    }
+    for (const [a, b] of conflicts) {
+      for (const note of (tab.excl2[`${a}|${b}`] || []).concat(tab.excl2[`${b}|${a}`] || []))
+        out.push(`${a}/${b}: reported as a conflict, but the Tabular also allows both (${note})`);
+    }
+    return out;
+  }
+
+  function code(clauses, facts, findings, disabled = new Set(), tab = null) {
     const active = clauses.filter((c) => !disabled.has(c.base));
     const m = run(active, facts);
     const finals = m.query("final").map((f) => f[2]);
@@ -127,8 +147,11 @@ const RJ = (() => {
     const blocked = m.query("blocked").map((f) => f[2]).filter((c) => m.has(["code", PATIENT, c]));
     const conflicts = m.query("conflict").map((f) => [f[2], f[3]]);
     const seenPairs = new Set(), uniq = [];
-    for (const [a, b] of conflicts) { const k = [a, b].sort().join("|"); if (!seenPairs.has(k)) { seenPairs.add(k); uniq.push([a, b]); } }
-    return { m, codes, blocked: [...new Set(blocked)].sort(), conflicts: uniq, incomplete };
+    const key = (p) => [...p].sort().concat(p);            // like Python: tuple(sorted(pair)) + pair
+    const cmp = (x, y) => { const a = key(x), b = key(y); for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return 0; };
+    const sorted = conflicts.slice().sort(cmp);
+    for (const [a, b] of sorted) { const k = [a, b].sort().join("|"); if (!seenPairs.has(k)) { seenPairs.add(k); uniq.push([a, b]); } }
+    return { m, codes, blocked: [...new Set(blocked)].sort(), conflicts: uniq, incomplete, hints: hints(codes, uniq, tab) };
   }
   return { run, explain, code, composeSeventh };
 })();

@@ -24,7 +24,7 @@ constrained decoding → clinical ICD-10 coding" exploration into one tested pac
 pip install -e ".[dev]"          # core: pure Python, no dependencies
 pip install -e ".[hf,dev]"       # + torch / transformers for constrained decoding
 pip install -e ".[asp,dev]"      # + clingo for the ASP rule backend
-pytest -q                        # 204 tests; HF / ASP tests auto-skip without torch / clingo
+pytest -q                        # 320 tests; HF / ASP tests auto-skip without torch / clingo
 ```
 
 Colab: `notebooks/yappu_fsm_colab_single_cell.ipynb` is one self-contained cell. It embeds the
@@ -506,8 +506,10 @@ inclusion term "facial pain" is not a headache synonym.
   chronic sinusitis.
 
 On the official set, 13 rows are now carried out by the Tabular, the lexicon or the linker
-(`implemented_by`), each with a test. Not covered yet: the browser tutorial's rule engine has no
-Tabular facts, and the ASP backend does not take `--ontology`.
+(`implemented_by`), each with a test. The same Tabular facts and TAB_* rules also run in the ASP
+backend (`--backend asp --ontology`) and in the browser tutorial's rule engine. `tests/test_asp.py`
+and `tests/test_js_port.py` check that both give the Datalog coder's codes, blocked codes,
+conflicts, incomplete codes and review hints.
 
 ### Lexicon from the Alphabetic Index (`--index`)
 
@@ -559,32 +561,67 @@ HTN_CKD still fire and the stage code is kept: E11.22, I12.9, N18.31.
 Code-level gold sets (`gold_codes_index*.jsonl`) contain notes about conditions that are **not**
 in the curated lexicon. Every gold code was written by hand and checked against its Tabular
 description, not looked up in the Index. The Tabular check also caught my own outdated codes:
-plantar fasciitis (M72.2) is split by foot in FY2027, and chronic otitis externa is H60.60, not
-H60.90.
+chronic otitis externa is H60.60, not H60.90. It missed one: held-out 1 had plantar fasciitis as
+M72.20, but FY2027 moved plantar fasciitis to M67.A ("Plantar fasciitis"); M72.2 is now "Plantar
+fascial fibromatosis". The system's M67.A09 was right and the label was wrong. The row now says
+so (`gold_fix`).
 
-| set | pipeline | precision | recall | F1 | MCC | ms/note |
-|---|---|---|---|---|---|---|
-| dev (40 notes) | curated linker | 0.00 | 0.00 | 0.00 | 0.00 | 0.3 |
-| dev | Index linker | 0.87 | 0.87 | 0.87 | 0.87 | 0.4 |
-| dev | Index linker + rules + Tabular | 0.92 | 0.90 | 0.91 | 0.91 | 10 |
-| held-out 1 (25 notes) | curated linker | 0.67 | 0.08 | 0.14 | 0.22 | 0.1 |
-| held-out 1 | Index linker | 0.91 | 0.80 | 0.85 | 0.85 | 0.3 |
-| held-out 2 (25 notes) | curated linker | 0.00 | 0.00 | 0.00 | 0.00 | 0.1 |
-| held-out 2 | Index linker, **first score** | 0.74 | 0.56 | 0.64 | 0.63 | 0.4 |
-| held-out 2 | Index linker, after the "see" and qualifier fixes | 0.80 | 0.64 | 0.71 | 0.71 | 0.4 |
+| set | pipeline | precision | recall | F1 | MCC |
+|---|---|---|---|---|---|
+| dev (40 notes) | curated linker | 0.00 | 0.00 | 0.00 | 0.00 |
+| dev | Index linker, before this round | 0.87 | 0.87 | 0.87 | 0.87 |
+| dev | Index linker, now | 0.95 | 0.97 | 0.96 | 0.96 |
+| held-out 1 (25 notes) | Index linker, **first score** | — | — | 0.81 | — |
+| held-out 1 | Index linker, now (gold fix included) | 1.00 | 1.00 | 1.00 | 1.00 |
+| held-out 2 (25 notes) | Index linker, **first score** | 0.74 | 0.56 | 0.64 | 0.63 |
+| held-out 2 | Index linker, now | 1.00 | 0.96 | 0.98 | 0.98 |
+| **held-out 3** (25 notes) | Index linker, **scored once** | 0.95 | 0.84 | **0.89** | **0.89** |
+| held-out 3 | the code from before this round, for comparison | 0.95 | 0.84 | 0.89 | 0.89 |
 
 How to read these numbers:
 
-* **Held-out 1** was scored once at 0.81 F1. One later builder change ("in" paths) fixes one of
-  its misses, so its current 0.85 is no longer a clean held-out number.
-* **Held-out 2** was written after all of those changes and first scored at F1 **0.64**. That
-  score showed two general bugs ("see" references below the main term, and trailing
-  qualifiers); fixing them gives 0.71. So the honest generalisation estimate is about
-  **0.64–0.81**, and the next held-out set should be scored once and left alone.
-* **Remaining misses** are mostly phrasings the Index doesn't produce: "Bell's palsy" (G83.9
-  instead of G51.0), "lumbar radiculopathy" (M54.10 instead of M54.16), "hepatic steatosis"
-  (E88.89 instead of K76.0), "bacterial vaginosis" (missing B96.89), tinnitus, conjunctivitis,
-  and personal or family history of conditions outside the lexicon.
+* **Dev, held-out 1 and held-out 2 are no longer test sets.** Their misses drove this round's
+  fixes, so their scores (0.96–1.00) say the fixes work on the notes they were made for, nothing more.
+* **Held-out 3** was written after the fixes. Every code was checked against its Tabular
+  description before the system ran on it. It was scored once, at **F1 0.89 / MCC 0.89**, and it
+  stays as written. That is the generalisation estimate.
+* **The fixes did not move held-out 3.** The code from before this round scores the same 0.89 on
+  it, with the same four misses. So this round repaired the patterns in sets 1–2 but did not
+  generalise beyond them. Two of held-out 3's misses are the general form of things I fixed too
+  narrowly:
+  * "Hypertriglyceridemia, essential" is an inverted comma main term. The Tabular-title fallback
+    that fixed hypercalcemia doesn't apply, because E78.1 is titled "Pure hyperglyceridemia".
+  * "Gallstone" has only a `seeAlso`, which the builder ignores. Bell's palsy, the same pattern,
+    was fixed only through its Tabular title.
+
+  The other two misses:
+  * "osteoarthritis of right knee": the side word sits inside "X of Y", and the entry has no
+    laterality map.
+  * "history of colon polyps": Z86.010- splits by polyp type, not side.
+* **Fixing those four would spend held-out 3.** A fourth set would then be needed for the next
+  clean number.
+
+What changed in the builder (`yappu_fsm/ontology/index.py`), each with a test in `tests/test_index.py`:
+
+* "NOS"/"NEC" no longer make a headword two words ("Tinnitus NOS", "Conjunctivitis … NOS").
+* Head-first orders: "chronic hepatitis c", "otitis externa", "varicose vein".
+* Anatomical adjectives: "hepatic steatosis", "prostatic hyperplasia".
+* "lumbar region" also gives "lumbar".
+* Hyphen and space forms: "sickle cell anemia".
+* "with" subterms are kept as phrases too ("nausea with vomiting" → R11.2).
+* "in" phrases whose code says *Code first* an etiology that is itself an entry get both codes:
+  "anemia in chronic kidney disease" → N18.9, D63.1.
+* History lines at any depth ("History, personal, embolism, pulmonary" → Z86.711), on every
+  entry they name. "Malignant neoplasm" also matches "cancer", and one-word "see" main terms act
+  as word synonyms ("Stone(s) → see Calculus").
+* A billable Tabular title is an exact phrase when the Index has no entry for it (6,041 titles).
+* In the linker, Index entries also match plural forms ("kidney stones", "renal calculi").
+
+The lexicon grew from 468,893 to 619,397 phrases. All are exact-only, so ordinary words don't
+fuzzy-match into rare diagnoses. The remaining dev miss, "influenza with fever" (extra R50.9), is
+a guideline question: fever is integral to influenza (I.B.5). It belongs in a rule, not the
+lexicon. "Diverticulosis of colon" needs colon = large intestine. "Bacterial vaginosis + B96.89"
+needs a "Use additional code" choice that the Index doesn't make.
 
 ### Coder review: real notes, a certified coder, a gold set (`yappu review`)
 
@@ -621,6 +658,8 @@ notes, and the rule set with each rule switched off in turn.
 ```bash
 yappu rules --asp                                               # the program in clingo syntax
 yappu code "Pt with T2DM and CKD. Also HTN." --rules --backend asp   # same result and proofs as Datalog
+yappu code "T1DM and T2DM both listed. Mild NPDR OD." --alternatives --ontology
+#   with the Tabular, Excludes1 (E10 excludes E11) gives the choice:  1. E10.9   2. E11.3291
 yappu code "T1DM noted; also T2DM per old records." --alternatives
 #   valid code sets (Excludes1 resolved, fewest codes dropped):  1. E10.9   2. E11.9
 ```

@@ -10,7 +10,7 @@
 {"note": "Bell's palsy.", "codes": ["G51.0"]}
 {"note": "Acute otitis media.", "codes": ["H66.90"]}
 {"note": "Conjunctivitis.", "codes": ["H10.9"]}
-{"note": "Plantar fasciitis.", "codes": ["M72.20"]}
+{"note": "Plantar fasciitis.", "codes": ["M67.A09"], "gold_fix": "Was M72.20. The FY2027 Tabular has M67.A 'Plantar fasciitis'; M72.2 is now 'Plantar fascial fibromatosis'. The label was wrong, not the system."}
 {"note": "Rosacea.", "codes": ["L71.9"]}
 {"note": "Restless legs syndrome.", "codes": ["G25.81"]}
 {"note": "Hemorrhoids.", "codes": ["K64.9"]}

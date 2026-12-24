@@ -683,6 +683,7 @@ footer { margin-top: 60px; color: var(--muted); font-size: 14px; max-width: 66ch
     <p>The CDC publishes the ICD-10-CM Tabular List as XML, and it is public domain. It holds the hierarchy, the 7th characters, and the instructional notes of every code, which a code inherits from its category, section and chapter. <code>yappu ontology fetch</code> loads all of it in about 3 s. The billable codes it derives match the FY2027 code file exactly: 74,879 of them, checked in both directions.</p>
     <p>Two kinds of note become Datalog facts for the codes a note can produce. <b>Excludes1</b> notes become conflicts, with the note text in the proof. <b>Code first</b> and <b>Use additional code</b> notes become ordering. Two family rules (<code>the code C is in E11.3</code>) plus these facts give the same codes as 16 hand-written rules. The Tabular also catches a conflict the hand rules missed: E10.9 with E11.3291.</p>
     <p>The rest of the notes are used too. A <b>manifestation</b> code ("… in diseases classified elsewhere") is never first-listed. <b>Code also</b> becomes a review hint until the named code is present. <b>Excludes2</b> is reported when a conflict involves codes the Tabular also lets you report together; the Tabular's own notes for acute and chronic sinusitis disagree.</p>
+    <p>The rule workbench in chapter 11 runs on the same Tabular facts. Its in-browser Datalog engine gets the TAB_* clauses and the Excludes1, sequencing and manifestation facts, and computes the same review hints. A test checks it against the Python coder note by note. The clingo backend runs them too (<code>--backend asp --ontology</code>), and its <code>--alternatives</code> turns an Excludes1 conflict into the code sets a coder can choose between.</p>
   </div>
   <div class="bench">
     <h4>Code explorer (FY<span id="tabYear"></span>)</h4>
@@ -695,18 +696,19 @@ footer { margin-top: 60px; color: var(--muted); font-size: 14px; max-width: 66ch
 <!-- ══════════════ 22 INDEX ══════════════ -->
 <section class="ch" id="index">
   <div class="eyebrow">Chapter 22 · A lexicon from the Index</div>
-  <h2>From 45 hand-typed entries to 188,129 phrases</h2>
+  <h2>From 45 hand-typed entries to 619,397 phrases</h2>
   <div class="prose">
     <p>The Alphabetic Index lists conditions the way coders look them up, for example "Disease, kidney, chronic … N18.9". The builder turns each path into the phrase a note would use ("chronic kidney disease"). It checks every code against the Tabular, expands incomplete codes into right / left / bilateral maps, and turns "see" entries into synonyms. It also turns "with" entries into combination-rule suggestions that the parser checks.</p>
-    <p>Index-only phrases match exactly, because fuzzy matching over 188k phrases turns ordinary words into rare diagnoses ("cardiac" into "acardia"). Two kinds of entry are not coded automatically: identity words, and words whose Index sense depends on a "(meaning …)" modifier.</p>
-    <p>The test notes below mention only conditions that are <i>not</i> in the curated lexicon. Every gold code was checked against its Tabular description, not looked up in the Index. The held-out notes were written after the builder's last change and scored once.</p>
+    <p>Index-only phrases match exactly, plural forms included ("kidney stones"), because fuzzy matching over 600k phrases turns ordinary words into rare diagnoses ("cardiac" into "acardia"). Some entries are not coded automatically: identity words, words whose Index sense depends on a "(meaning …)" modifier, and reasons for a visit ("encounter", "screening").</p>
+    <p>The test notes below mention only conditions that are <i>not</i> in the curated lexicon. Every gold code was checked against its Tabular description, not looked up in the Index.</p>
+    <p><b>Read the scores honestly.</b> The misses on dev, held-out 1 and held-out 2 drove a round of builder fixes, so those sets now score 0.96 to 1.00. Those numbers only show that the fixes work. Held-out 3 was written afterwards and scored once: F1 0.89. The code from before the fixes scores the same 0.89 on it, so the fixes did not generalise beyond the notes they were made for. That 0.89 is the estimate to quote.</p>
   </div>
   <div class="bench">
     <h4>Look up a phrase (a <span id="ixN"></span>-entry sample of the Index lexicon)</h4>
     <input id="ixIn" value="kidney stone" style="width:100%; font:15px var(--f-mono)" aria-label="phrase">
     <div id="ixOut" class="mono" style="margin-top:8px; font-size:14px" aria-live="polite"></div>
   </div>
-  <div class="bench"><h4>Code-level scores</h4><div id="ixScores"></div><details style="margin-top:8px"><summary>Held-out 2 misses</summary><div id="ixErr" class="mono" style="font-size:13px"></div></details></div>
+  <div class="bench"><h4>Code-level scores</h4><div id="ixScores"></div><details style="margin-top:8px"><summary>Held-out 3 misses (scored once, left as written)</summary><div id="ixErr" class="mono" style="font-size:13px"></div></details></div>
 </section>
 
 <!-- ══════════════ 12 RUN ══════════════ -->
@@ -1196,11 +1198,12 @@ function proofHtml(lines) {
 function showProof(fact) { rSel = fact; $("#rProof").innerHTML = proofHtml(RJ.explain(rCur.m, fact, RSRC)); document.querySelectorAll("#rCodes .codechip, #rBlocked .codechip").forEach((b) => b.classList.toggle("sel", b.dataset.f === fact.join("|"))); }
 function drawRules() {
   const n = RD.notes[+$("#rNote").value];
-  rCur = RJ.code(RD.clauses, n.facts[rSetting], n.findings, rDisabled);
+  rCur = RJ.code(RD.clauses, n.facts[rSetting], n.findings, rDisabled, RD.tabular);
   const chip = (c, fact, cls) => `<button type="button" class="codechip ${cls}" data-f="${fact.join("|")}">${esc(c)}</button>`;
   const baseOf = (c) => (rCur.m.has(["final", "patient", c]) ? c : (rCur.m.query("ext").find((f) => RJ.composeSeventh(f[2], f[3]) === c) || [0, 0, c])[2]);
   $("#rCodes").innerHTML = rCur.codes.map((c) => chip(c, ["final", "patient", baseOf(c)], "")).join("") || '<span class="mono">(no codes)</span>';
   if (rCur.incomplete.length) $("#rCodes").innerHTML += `<span class="mono" style="color:var(--bad)">incomplete: ${rCur.incomplete.join(", ")} needs a 7th character</span>`;
+  if (rCur.hints.length) $("#rCodes").innerHTML += rCur.hints.map((h) => `<div class="mono" style="font-size:13px; color:var(--muted); width:100%">review · ${esc(h)}</div>`).join("");
   $("#rBlocked").innerHTML = rCur.blocked.length ? "blocked: " + rCur.blocked.map((c) => chip(c, ["blocked", "patient", c], "blk")).join(" ") : "";
   $("#rConf").innerHTML = rCur.conflicts.map(([a, b]) => `⚠ Excludes1 conflict ${a} / ${b}: flagged for coder review`).join("<br>");
   document.querySelectorAll("#rCodes .codechip, #rBlocked .codechip").forEach((b) => (b.onclick = () => showProof(b.dataset.f.split("|"))));
@@ -1403,9 +1406,9 @@ function drawIndex() {
     $("#ixOut").innerHTML = (exact ? `<div><b>${esc(q)}</b> → ${esc(fmt(exact))}</div>` : `<div>${q ? "no exact entry in the sample" : ""}</div>`) + near.map((k) => `<div>${esc(k)} → ${esc(fmt(X.sample[k]))}</div>`).join("");
   };
   $("#ixIn").oninput = look; look();
-  const f = (x) => x.toFixed(2), names = { "gold_codes_index.jsonl": "dev (40 notes)", "gold_codes_index_heldout.jsonl": "held-out 1 (25 notes)", "gold_codes_index_heldout2.jsonl": "held-out 2 (25 notes; first score F1 0.64)" };
+  const f = (x) => x.toFixed(2), names = { "gold_codes_index.jsonl": "dev (40 notes; shaped fixes)", "gold_codes_index_heldout.jsonl": "held-out 1 (first score 0.81)", "gold_codes_index_heldout2.jsonl": "held-out 2 (first score 0.64)", "gold_codes_index_heldout3.jsonl": "held-out 3 (25 notes, scored once)" };
   $("#ixScores").innerHTML = `<table class="t"><tr><th>set</th><th>lexicon</th><th>precision</th><th>recall</th><th>F1</th><th>MCC</th></tr>${Object.entries(X.scores).map(([g, r]) => ["curated", "index"].map((k) => `<tr><td>${names[g]}</td><td>${k === "index" ? "curated + Index" : "curated only"}</td><td>${f(r[k].precision)}</td><td>${f(r[k].recall)}</td><td>${f(r[k].f1)}</td><td>${f(r[k].mcc)}</td></tr>`).join("")).join("")}</table><p class="mono" style="font-size:13px">${X.n_entries.toLocaleString()} Index phrases · ${X.n_combinations} "with" combinations</p>`;
-  $("#ixErr").innerHTML = (X.scores["gold_codes_index_heldout2.jsonl"] || X.scores["gold_codes_index_heldout.jsonl"]).errors.map((e) => `${esc(e.note)} — missed ${esc(e.missed.join(", ") || "–")}, extra ${esc(e.extra.join(", ") || "–")}`).join("<br>");
+  $("#ixErr").innerHTML = (X.scores["gold_codes_index_heldout3.jsonl"] || X.scores["gold_codes_index_heldout2.jsonl"]).errors.map((e) => `${esc(e.note)} — missed ${esc(e.missed.join(", ") || "–")}, extra ${esc(e.extra.join(", ") || "–")}`).join("<br>");
 }
 
 function init() {

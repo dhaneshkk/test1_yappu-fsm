@@ -57,7 +57,9 @@ def _fmt(a) -> str:
     if isinstance(a, Var):
         return a.name
     s = str(a)
-    return s if re.fullmatch(r"[a-z][a-z0-9_]*", s) else '"' + s.replace('"', '\\"') + '"'
+    if re.fullmatch(r"[a-z][a-z0-9_]*", s):
+        return s
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'   # clingo string syntax
 
 
 class DatalogError(ValueError):
